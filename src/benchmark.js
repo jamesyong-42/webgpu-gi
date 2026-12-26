@@ -37,7 +37,7 @@ export async function benchmark(
   signal?.throwIfAborted();
   renderer.setScene(scene, profile);
   renderer.resize(width, height);
-  const total = renderer.batches + 16 + Object.keys(phases).length * (samples + 2);
+  const total = renderer.warmupFrames + Object.keys(phases).length * (samples + 2);
   let completed = 0;
   const frame = async (phase) => {
     signal?.throwIfAborted();

@@ -7,7 +7,7 @@ struct Frame {
   sun: vec4f, // toward the sun, shadow half width
   sunX: vec4f, // orthonormal light basis, shadow bias
   sunY: vec4f,
-  center: vec4f, // shadow center
+  center: vec4f, // shadow center, full stationary sweep
   sunlight: vec4f, // solar irradiance / pi, sky intensity
   sky: vec4f, // sky color, emitter scale
   screen: vec4f, // resolution, jitter in pixels

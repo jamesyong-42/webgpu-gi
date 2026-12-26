@@ -26,6 +26,7 @@ test('repeat the exact motion as a control and work without timestamps', async (
     setScene() {},
     resize() {},
     batches: 1,
+    warmupFrames: 17,
     active: 1,
     atlas: { texels: 16 },
     get idle() {

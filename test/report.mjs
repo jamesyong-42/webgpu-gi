@@ -48,6 +48,8 @@ await inBrowser(
       assert(result.motion.passesMs.repair);
       assert(result.motionReference.passesMs.buildLinks);
       assert(!result.camera.passesMs.bounce && !result.relight.passesMs.repair);
+      assert(!result.relight.passesMs.geometry, 'unchanged projection should reuse depth and normals');
+      assert(result.motion.passesMs.geometry, 'moving geometry should be rasterized again');
     }
     await page.locator('#close-report').click();
     await restored(next);

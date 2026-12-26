@@ -258,6 +258,15 @@ export async function validateTransport() {
     expected *= 1 - coverage;
     check(value, expected, coverage === 1 ? 1e-6 : 0.02, name + ' panel');
     stats[name] = { value, expected };
+    if (!coverage) {
+      // Starting without history, the last full gather must match an
+      // explicit average of every stored direction in this linear fixture.
+      r.setScene({ objects: b.objects, bounds }, profile);
+      while (!r.settled) r.draw(state, { computeOnly: true });
+      const [samples] = await read();
+      stats.settledPanel = meanRGB(samples)[0];
+      check(stats.settledPanel, value, 0.0005, 'complete stationary gather');
+    }
     if (coverage === 1) {
       state.motion = 1;
       advance(1);

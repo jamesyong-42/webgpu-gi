@@ -207,6 +207,16 @@ fn gatherActive(i: u32, count: u32) -> vec3f {
     return gatherMoving(i, count);
   }
   let activeCount = u32(frame.solve.z);
+  if (frame.center.w > .5) {
+    var total = vec3f(0);
+    for (var b = 0u; b < activeCount; b++) {
+      let first = (b * count + i) * 4u;
+      for (var j = 0u; j < 4u; j++) {
+        total += gather(links[first + j]);
+      }
+    }
+    return total / (4. * f32(activeCount));
+  }
   let batches = min(activeCount, 4u);
   var sum = vec3f(0);
   for (var k = 0u; k < batches; k++) {

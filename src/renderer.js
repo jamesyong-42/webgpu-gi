@@ -1,4 +1,4 @@
-import { clamp, cross, dot, mul, orbit, rad, sub, unit, up } from './math.js';
+import { cross, dot, mul, orbit, rad, sub, unit, up } from './math.js';
 import { motionAt, refit, sweptBounds } from './motion.js';
 import { buildAtlas, buildBvh, buildMesh, packObjects } from './geometry.js';
 import { shaderSource } from './resources.js';
@@ -206,6 +206,7 @@ export class Renderer {
     this.profile = profile;
     this.atlas = atlas;
     this.batches = batches;
+    this.solveTarget = Math.max(batches, 16) + 2;
     this.active = 0;
     this.steps = 0;
     this.age = 0;
@@ -360,10 +361,13 @@ export class Renderer {
   // Once the static links are built, only the source term and Jacobi sweeps
   // need updating. Reuse indirect light during small steps, drop it on jumps.
   get settled() {
-    return this.active === this.batches && this.age >= this.batches + 16;
+    return this.active === this.batches && this.age >= this.solveTarget;
   }
   get idle() {
-    return this.settled && this.viewSamples >= 12;
+    return this.settled && this.viewSamples >= jitter.length;
+  }
+  get warmupFrames() {
+    return this.solveTarget - 2 + jitter.length;
   }
   updateUniforms(
     state,
@@ -414,10 +418,17 @@ export class Renderer {
         return v === prev || (v > 0 && prev > 0 && Math.abs(v - prev) < 0.1);
       });
     if (changed) this.viewSamples = 0;
-    if (dirty) this.age = 0;
+    if (dirty) {
+      this.age = 0;
+      this.solveTarget = Math.max(this.batches - this.active, 16) + 2;
+    }
     const solve = forceSolve || !this.settled;
     const build = this.active < this.batches;
     if (!solve && this.idle) return null;
+    // The last two stationary sweeps use every valid link exactly once.
+    // Start an eight-position display integration with that refined result.
+    const refine = solve && !forceSolve && !build && this.age >= this.solveTarget - 2;
+    if (refine && this.age === this.solveTarget - 2) this.viewSamples = 0;
     const eye = orbit(camera.target, camera.yaw, camera.pitch, camera.radius);
     const look = unit(sub(camera.target, eye)),
       right = unit(cross(look, up));
@@ -444,8 +455,7 @@ export class Renderer {
     const { center, radius } = this.scene.bounds;
     const prior = dirty && !warm ? 0 : 1;
     const coarse = this.age < 6 || this.active < this.batches;
-    const fresh =
-      replace || !prior ? 1 : moved ? 0.34 : warm ? 0.55 : coarse ? 0.5 : 1 / clamp(this.age - 4, 2, 16);
+    const fresh = replace || !prior || refine ? 1 : moved ? 0.34 : warm ? 0.55 : 0.8;
     const viewHistory = samples === 0 ? 0 : Math.min(samples / (samples + 1), coarse ? 0.62 : 0.875);
     const projection = [
       ...eye,
@@ -467,7 +477,7 @@ export class Renderer {
       ...sunY,
       0,
       ...center,
-      0,
+      Number(refine),
       ...intensity,
       sky,
       ...skyColor,
