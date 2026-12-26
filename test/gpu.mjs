@@ -7,6 +7,7 @@ import { validateReuse } from './reuse.mjs';
 import { validateReprojection } from './reprojection.mjs';
 import { validateSampling } from './sampling.mjs';
 import { validateReflections } from './reflections.mjs';
+import { validateGloss } from './gloss.mjs';
 
 function measure(bytes) {
   const { data, width, height } = PNG.sync.read(bytes);
@@ -19,6 +20,7 @@ await inBrowser(
   async (page, url) => {
     await page.goto(url + 'src/math.js');
     console.log('Temporal integration', await page.evaluate(validateSampling));
+    console.log('GGX directional integration', await page.evaluate(validateGloss));
     console.log('Visible reflection queue', await page.evaluate(validateReflections));
     const stats = await page.evaluate(validateTransport);
     console.log('Analytic irradiance checks', stats);

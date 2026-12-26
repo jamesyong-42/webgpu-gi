@@ -54,6 +54,7 @@ export function tube(objects, path, radius, material, segments = 80, guide = [0,
     const x = unit(cross(dir, guide));
     return [x, dir, cross(x, dir)];
   }
+  const smoothGroup = objects.length + 1;
   const rings = Array.from({ length: segments }, (_, i) => {
     const t = (i * 2 * Math.PI) / segments;
     const tangent = unit(sub(path(t + 0.0001), path(t - 0.0001)));
@@ -71,6 +72,7 @@ export function tube(objects, path, radius, material, segments = 80, guide = [0,
       { axes: frame(unit(diff)), faces: 1, density: 0.8 }
     );
     item.rings = [a, b];
+    item.smoothGroup = smoothGroup;
     objects.push(item);
   }
 }
@@ -88,7 +90,7 @@ export function packObjects(objects) {
       ...o.axes[1],
       o.rings ? 1 : 0,
       ...o.axes[2],
-      0,
+      o.smoothGroup ?? 0,
       ...o.albedo,
       o.roughness,
       ...o.emission,

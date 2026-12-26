@@ -66,7 +66,90 @@ export async function validateReflections() {
       for (let i = 0; i < off.length; i += 4) if (off[i] > 2) throw Error('Mirror retained old reflection');
       checked.push(w * h);
     }
-    return checked;
+    // Now narrow the light to a strip and roughen the plane. Integrate the
+    // rectangle in area measure on the CPU, including the area/solid angle
+    // conversion, the BRDF, the camera falloff and the presentation curve.
+    const roughPlane = sceneBuilder();
+    const roughness = 0.32,
+      half = 0.34,
+      height = 2,
+      f0 = 0.85,
+      emission = 0.8;
+    roughPlane.box(
+      [0, 0, -0.1],
+      [12, 8, 0.2],
+      { albedo: [f0, f0, f0], metal: 1, roughness },
+      { faces: 32 }
+    );
+    roughPlane.box(
+      [0, 0, 4.1],
+      [2 * half, 2 * height, 0.2],
+      { albedo: dark, emission: [emission, 0, 0] },
+      { faces: 16 }
+    );
+    const testScene = { objects: roughPlane.objects, bounds: scene.bounds };
+    const width = 127,
+      rows = 73;
+    const focal = (0.5 * rows) / Math.tan(Math.PI / 9);
+    const a2 = roughness ** 4;
+    function expected(x, y) {
+      const vx = (width / 2 - x - 0.5) / focal,
+        vy = (y + 0.5 - rows / 2) / focal;
+      const nv = 1 / Math.sqrt(1 + vx * vx + vy * vy);
+      const tv = Math.sqrt(a2 + (1 - a2) * nv * nv);
+      const dz = 4 - 0.003;
+      const area = (4 * height * half) / (32 * 96);
+      let value = 0;
+      for (let j = 0; j < 96; j++) {
+        const ly = 2 * vy + height * ((j + 0.5) / 48 - 1);
+        for (let i = 0; i < 32; i++) {
+          const lx = 2 * vx + half * ((i + 0.5) / 16 - 1);
+          const r2 = lx * lx + ly * ly + dz * dz;
+          const inv = 1 / Math.sqrt(r2);
+          const nl = dz * inv;
+          const tl = Math.sqrt(a2 + (1 - a2) * nl * nl);
+          const length = Math.sqrt(2 + 2 * inv * nv * (vx * lx + vy * ly + dz));
+          const nh = (nl + nv) / length;
+          const d = a2 / (Math.PI * (1 + (a2 - 1) * nh * nh) ** 2);
+          const f = f0 + (1 - f0) * (1 - length / 2) ** 5;
+          const vis = 0.5 / (nl * tv + nv * tl);
+          value += emission * f * d * vis * nl * ((nl * area) / r2);
+        }
+      }
+      const v = value * (1 - 0.44 * (((x + 0.5) / width - 0.5) ** 2 + ((y + 0.5) / rows - 0.5) ** 2));
+      return Math.min(1, (v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14));
+    }
+    const reference = [];
+    for (let y = 4; y < rows - 4; y += 3)
+      for (let x = 4; x < width - 4; x++) reference.push([4 * (y * width + x), expected(x, y)]);
+    function rms(image) {
+      let sum = 0;
+      for (const [i, value] of reference) sum += ((image[i] / 255) ** 2.2 - value) ** 2;
+      return Math.sqrt(sum / reference.length);
+    }
+    r.resize(width, rows);
+    state.mode = 0;
+    state.reflections = true;
+    r.setScene(testScene, profile);
+    r.draw(state);
+    const sharp = rms((await readFrame(r)).data);
+    r.setScene(testScene, { ...profile, glossy: true });
+    if (!r.hasGloss || !r.glossImage) throw Error('Missing rough reflection target');
+    r.draw(state);
+    const first = rms((await readFrame(r)).data);
+    for (let i = 1; i < 8; i++) r.draw(state);
+    const settled = rms((await readFrame(r)).data);
+    const stats = { checked, sharp, first, settled };
+    if (!(first < sharp && settled < first && settled < 0.05))
+      throw Error('Rough reflection error ' + JSON.stringify(stats));
+    state.lighting.emission = 0;
+    r.draw(state);
+    const off = (await readFrame(r)).data;
+    for (let i = 0; i < off.length; i += 4) if (off[i] > 2) throw Error('Retained glossy history');
+    r.setScene(scene, { ...profile, glossy: true });
+    if (r.hasGloss || r.glossImage) throw Error('Unused glossy target');
+    r.draw(state);
+    return stats;
   } finally {
     r.destroy();
   }

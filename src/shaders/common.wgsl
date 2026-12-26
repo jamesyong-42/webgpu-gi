@@ -31,7 +31,7 @@ struct ObjectData {
   radius: vec4f, // half extents, finish
   x: vec4f, // xyz, material scale
   y: vec4f, // xyz, smooth tube flag
-  z: vec4f,
+  z: vec4f, // xyz, smooth tube group, zero for disjoint shapes
   diffuse: vec4f, // base color, perceptual roughness
   light: vec4f, // emission, metallic
 }
@@ -93,21 +93,33 @@ fn hash(value: u32) -> f32 {
 // Interleave the pixel coordinates into a Morton index, then shuffle it
 // with a prefix-preserving permutation in reversed bit order. Each aligned
 // 2x2 block visits all four strata of a 1D van der Corput sequence.
-fn temporalZ(pixel: vec2u, step: u32, seed: u32) -> f32 {
+fn morton(pixel: vec2u) -> u32 {
   var p = (pixel | (pixel << vec2u(8))) & vec2u(0x00ff00ffu);
   p = (p | (p << vec2u(4))) & vec2u(0x0f0f0f0fu);
   p = (p | (p << vec2u(2))) & vec2u(0x33333333u);
   p = (p | (p << vec2u(1))) & vec2u(0x55555555u);
-  var bits = reverseBits(p.x | (p.y << 1u));
+  return p.x | (p.y << 1u);
+}
+
+fn permuteLSB(value: u32, seed: u32) -> u32 {
+  var bits = value;
   bits ^= bits * 0x3d20adeau;
   bits += seed;
   bits *= (seed >> 16u) | 1u;
   bits ^= bits * 0x05526c56u;
   bits ^= bits * 0x53a22864u;
+  return bits;
+}
+
+fn unitFloat(code: u32) -> f32 {
+  return (f32(code >> 9u) + .5) * (1. / 8388608.);
+}
+
+fn temporalZ(pixel: vec2u, step: u32, seed: u32) -> f32 {
+  let bits = permuteLSB(reverseBits(morton(pixel)), seed);
   // Equations 5 and 3. Apply the time index after the spatial shuffle.
   let interlaced = step ^ ((step & 0xaaaaaaaau) << 1u);
-  let code = bits ^ reverseBits(interlaced);
-  return (f32(code >> 9u) + .5) * (1. / 8388608.);
+  return unitFloat(bits ^ reverseBits(interlaced));
 }
 
 fn axes(o: ObjectData) -> mat3x3f {

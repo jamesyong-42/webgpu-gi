@@ -125,11 +125,7 @@ fn diffuseLighting(
   return emit + color * (1. - o.light.w) * incoming;
 }
 
-fn reflection(p: vec3f, ray: vec3f, mode: u32) -> vec3f {
-  let h = trace(p, ray);
-  if (h.id == NONE) {
-    return skyColor(ray);
-  }
+fn reflectedRadiance(p: vec3f, ray: vec3f, h: Hit, mode: u32) -> vec3f {
   let q = p + h.t * ray;
   let o = objects[h.id];
   let n = hitNormal(o, q);
@@ -211,6 +207,7 @@ fn contactVisibility(pixel: vec2f, delta: vec3f, n: vec3f, z: f32) -> f32 {
 // shader and the queue of pixels requiring reflection rays.
 struct LocalLight {
   color: vec3f,
+  highlight: vec3f,
   p: vec3f,
   normal: vec3f,
   view: vec3f,
@@ -249,10 +246,12 @@ fn localLight(pos: vec4f, depth: f32, ray: vec3f, surface: vec4f) -> LocalLight 
   }
   var c = diffuseLighting(o, id, p, sunCosine, color, mode, contact);
   let f0 = mix(vec3f(.04), color, metal);
+  var sunSpecular = vec3f(0);
   if (sunCosine > 0. && rough > .13) {
-    c += highlight(v, n, sunCosine, rough, f0);
+    sunSpecular = highlight(v, n, sunCosine, rough, f0);
+    c += sunSpecular;
   }
-  return LocalLight(c, p, n, v, f0, rough, select(.003, .019, o.y.w > 0.), mode);
+  return LocalLight(c, sunSpecular, p, n, v, f0, rough, select(.003, .019, o.y.w > 0.), mode);
 }
 
 @fragment
@@ -275,20 +274,34 @@ fn shade(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 
 @group(0) @binding(25) var polishedOut: texture_storage_2d<rgba16float, write>;
 
+fn mirrorLighting(s: LocalLight) -> vec3f {
+  let fresnel = s.f0 + (1. - s.f0) * pow(1. - clamp(dot(s.normal, s.view), 0., 1.), 5.);
+  let strength = fresnel * (1. - .7 * s.rough);
+  let origin = s.p + s.normal * s.bias;
+  let ray = reflect(-s.view, s.normal);
+  let h = trace(origin, ray);
+  var bounced = skyColor(ray);
+  if (h.id != NONE) {
+    bounced = reflectedRadiance(origin, ray, h, s.mode);
+  }
+  return s.color * (1. - strength) + bounced * strength;
+}
+
+fn jobPixel(i: u32) -> vec2i {
+  let packed = jobs.ray[i];
+  return vec2i(i32(packed & 65535u), i32(packed >> 16u));
+}
+
 @compute @workgroup_size(64)
 fn polished(@builtin(global_invocation_id) gid: vec3u, @builtin(num_workgroups) groups: vec3u) {
   let index = gid.x + gid.y * groups.x * 64u;
   if (index >= atomicLoad(&jobs.count)) {
     return;
   }
-  let packed = jobs.ray[index];
-  let pixel = vec2i(i32(packed & 65535u), i32(packed >> 16u));
+  let pixel = jobPixel(index);
   let pos = vec4f(vec2f(pixel) + .5, 0., 1.);
   let surface = textureLoad(normals, pixel, 0);
   let depth = textureLoad(depthMap, pixel, 0);
   let s = localLight(pos, depth, cameraDir(pos.xy), surface);
-  let fresnel = s.f0 + (1. - s.f0) * pow(1. - clamp(dot(s.normal, s.view), 0., 1.), 5.);
-  let strength = fresnel * (1. - .7 * s.rough);
-  let bounced = reflection(s.p + s.normal * s.bias, reflect(-s.view, s.normal), s.mode);
-  textureStore(polishedOut, pixel, vec4f(s.color * (1. - strength) + bounced * strength, 1));
+  textureStore(polishedOut, pixel, vec4f(mirrorLighting(s), 1));
 }

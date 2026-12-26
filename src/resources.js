@@ -12,7 +12,7 @@ async function fetchText(url) {
 
 // Both the native WebGPU pipelines and the compiler tests see one module.
 export async function shaderSource(load = fetchText) {
-  const names = ['common', 'bvh', 'cache', 'view', 'post'];
+  const names = ['common', 'bvh', 'cache', 'view', 'gloss', 'post'];
   const parts = await Promise.all(names.map((name) => load(resource('src/shaders/' + name + '.wgsl'))));
   return parts.join('\n');
 }

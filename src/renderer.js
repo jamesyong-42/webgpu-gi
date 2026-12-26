@@ -5,9 +5,9 @@ import { shaderSource } from './resources.js';
 import { sampleMask } from './sample-mask.js';
 
 export const profiles = {
-  eco: { density: 5, batches: 12, shadow: 1024, pixels: 760_000, haze: false },
-  balanced: { density: 8, batches: 24, shadow: 2048, pixels: 1_650_000, haze: true },
-  fine: { density: 12, batches: 40, shadow: 4096, pixels: 3_800_000, haze: true },
+  eco: { density: 5, batches: 12, shadow: 1024, pixels: 760_000, haze: false, glossy: false },
+  balanced: { density: 8, batches: 24, shadow: 2048, pixels: 1_650_000, haze: true, glossy: true },
+  fine: { density: 12, batches: 40, shadow: 4096, pixels: 3_800_000, haze: true, glossy: true },
 };
 
 const hdr = 'rgba16float',
@@ -54,7 +54,18 @@ async function compile(device, format) {
       depthStencil: z,
     });
   }
-  ['buildLinks', 'collect', 'repair', 'inject', 'bounce', 'filterCards', 'polished'].forEach(compute);
+  [
+    'buildLinks',
+    'collect',
+    'repair',
+    'inject',
+    'bounce',
+    'filterCards',
+    'polished',
+    'sampleGloss',
+    'filterGlossX',
+    'resolveGloss',
+  ].forEach(compute);
   render('sun', 'shadowVS', null, hdr, depthState);
   render('mesh', 'cameraVS', 'geometryFS', hdr, { ...depthState, depthCompare: 'greater' });
   render('shade', 'fullscreen', 'shade');
@@ -204,6 +215,7 @@ export class Renderer {
     clearResources(this.world);
     this.scene = scene;
     this.profile = profile;
+    this.hasGloss = !!profile.glossy && objects.some((o) => o.roughness >= 0.18 && o.roughness < 0.45);
     this.atlas = atlas;
     this.batches = batches;
     this.solveTarget = Math.max(batches, 16) + 2;
@@ -297,10 +309,19 @@ export class Renderer {
         15: smooth,
       }),
     }));
-    if (this.screen.length) this.bindScreen();
+    if (this.screen.length) {
+      if (Boolean(this.glossImage) !== this.hasGloss) this.resize(this.canvas.width, this.canvas.height);
+      else this.bindScreen();
+    }
   }
   resize(width, height) {
-    if (this.canvas.width === width && this.canvas.height === height && this.screen.length) return;
+    if (
+      this.canvas.width === width &&
+      this.canvas.height === height &&
+      this.screen.length &&
+      Boolean(this.glossImage) === this.hasGloss
+    )
+      return;
     const queueBytes = 4 + 4 * width * height;
     if (queueBytes > this.device.limits.maxStorageBufferBindingSize)
       throw Error('Reflection queue exceeds the storage limit. Reduce the render resolution.');
@@ -315,6 +336,7 @@ export class Renderer {
     const size = [width, height];
     const small = size.map((x) => Math.ceil(x / 4));
     this.image = make(size, hdr, GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.STORAGE_BINDING);
+    this.glossImage = this.hasGloss ? make(size, hdr, GPUTextureUsage.STORAGE_BINDING) : null;
     this.screenJobs = this.device.createBuffer({
       size: queueBytes,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
@@ -346,38 +368,55 @@ export class Renderer {
     };
     // Alternate depth attachments so the last visible surfaces are available
     // for history rejection without copying a depth texture every frame.
-    this.views = this.depths.map((depth, i) => ({
-      ...bloom,
-      depth,
-      shade: this.group('shade', {
-        ...this.shadeBindings,
-        18: depth,
-        20: this.normals,
-        21: this.screenJobs,
-        22: this.screenDispatch,
-      }),
-      polished: this.group('polished', {
+    this.views = this.depths.map((depth, i) => {
+      const trace = {
         ...this.shadeBindings,
         2: this.treeBuffer,
         18: depth,
         20: this.normals,
         21: this.screenJobs,
-        25: image,
-      }),
-      present: this.group('present', {
-        0: uniform,
-        1: this.objectBuffer,
-        6: shadow,
-        7: comparison,
-        8: linear,
-        16: image,
-        17: history,
-        18: depth,
-        19: glow[0],
-        20: this.normals,
-        23: this.depths[1 - i],
-      }),
-    }));
+      };
+      const reflections = this.hasGloss
+        ? {
+            sampleGloss: this.group('sampleGloss', { ...trace, 25: image }),
+            filterGlossX: this.group('filterGlossX', {
+              0: uniform,
+              1: this.objectBuffer,
+              18: depth,
+              20: this.normals,
+              21: this.screenJobs,
+              25: this.glossImage,
+              27: image,
+            }),
+            resolveGloss: this.group('resolveGloss', { ...trace, 25: image, 27: this.glossImage }),
+          }
+        : { polished: this.group('polished', { ...trace, 25: image }) };
+      return {
+        ...reflections,
+        ...bloom,
+        depth,
+        shade: this.group('shade', {
+          ...this.shadeBindings,
+          18: depth,
+          20: this.normals,
+          21: this.screenJobs,
+          22: this.screenDispatch,
+        }),
+        present: this.group('present', {
+          0: uniform,
+          1: this.objectBuffer,
+          6: shadow,
+          7: comparison,
+          8: linear,
+          16: image,
+          17: history,
+          18: depth,
+          19: glow[0],
+          20: this.normals,
+          23: this.depths[1 - i],
+        }),
+      };
+    });
   }
   destroy() {
     clearResources(this.screen);
@@ -570,7 +609,13 @@ export class Renderer {
       pass.setPipeline(this.pipelines[name]);
       pass.setBindGroup(0, group);
       if (name === 'repair') pass.dispatchWorkgroupsIndirect(this.dispatch, 0);
-      else if (name === 'polished') pass.dispatchWorkgroupsIndirect(this.screenDispatch, 0);
+      else if (
+        name === 'polished' ||
+        name === 'sampleGloss' ||
+        name === 'filterGlossX' ||
+        name === 'resolveGloss'
+      )
+        pass.dispatchWorkgroupsIndirect(this.screenDispatch, 0);
       else pass.dispatchWorkgroups(Math.ceil(invocations / 64));
       pass.end();
     };
@@ -636,7 +681,11 @@ export class Renderer {
         encoder.clearBuffer(this.screenDispatch, 0, 4);
       }
       fullscreen('shade', this.image.view);
-      if (reflect) compute('polished', view.polished);
+      if (reflect && this.hasGloss) {
+        compute('sampleGloss', view.sampleGloss);
+        compute('filterGlossX', view.filterGlossX);
+        compute('resolveGloss', view.resolveGloss);
+      } else if (reflect) compute('polished', view.polished);
       if (state.glow > 0) {
         fullscreen('bright', this.glow[0].view);
         fullscreen('blurX', this.glow[1].view);

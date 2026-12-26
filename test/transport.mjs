@@ -114,8 +114,7 @@ export async function validateTransport() {
   await links.mapAsync(GPUMapMode.READ);
   const packed = new Uint32Array(links.getMappedRange());
   stats.sealed = packed.length;
-  for (const link of packed)
-    if ((link & 0x7fff7fff) < 65536) throw Error('Escaped ray in a closed room');
+  for (const link of packed) if ((link & 0x7fff7fff) < 65536) throw Error('Escaped ray in a closed room');
   links.destroy();
   const agedLinks = r.active;
   state.lighting.emission = 0.97;
