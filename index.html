@@ -25,6 +25,7 @@
         <circle cx="15" cy="17" r="2" />
       </symbol>
       <symbol id="chevron-icon" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></symbol>
+      <symbol id="out-icon" viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9" /></symbol>
       <symbol id="compare-icon" viewBox="0 0 24 24"><path d="m9 8-4 4 4 4m6-8 4 4-4 4" /></symbol>
       <symbol id="play-icon" viewBox="0 0 24 24">
         <path
@@ -163,6 +164,9 @@
             <svg><use href="#gauge-icon" /></svg>Benchmark
           </button>
         </div>
+        <a class="study-link" target="_blank" rel="noopener" hidden>
+          Rendering study <svg aria-hidden="true"><use href="#out-icon" /></svg>
+        </a>
       </section>
       <section id="scenes" class="panel" aria-label="Choose a scene" hidden></section>
     </main>
@@ -202,7 +206,12 @@
         <svg class="up"><use href="#chevron-icon" /></svg>
       </button>
       <div id="still-controls" hidden>
-        <p>Rendered stills · WebGPU required for live controls</p>
+        <p>
+          WebGPU required for live controls
+          <a class="study-link" target="_blank" rel="noopener" hidden>
+            Compare renders <svg aria-hidden="true"><use href="#out-icon" /></svg>
+          </a>
+        </p>
         <button class="outline" id="retry">Retry WebGPU</button>
       </div>
       <div id="light-controls">

@@ -1,7 +1,9 @@
 // The optional single-file build supplies a table of data URLs.
 // The unbundled app resolves paths relative to the project root.
+const embedded = import.meta.solsticeAssets;
+export const standalone = !!embedded;
 export function resource(path) {
-  return import.meta.solsticeAssets?.[path] ?? new URL('../' + path, import.meta.url).href;
+  return embedded?.[path] ?? new URL('../' + path, import.meta.url).href;
 }
 
 async function fetchText(url) {

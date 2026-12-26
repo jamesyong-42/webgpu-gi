@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#111214" />
+    <meta
+      name="description"
+      content="Compare Solstice's WebGPU lighting before and after the research update. Explore measured lighting error, frame time and GPU storage by scene."
+    />
+    <title>Rendering study · Solstice</title>
+    <link rel="icon" href="../assets/solstice.svg" />
+    <link rel="stylesheet" href="study.css" />
+    <script type="module" src="study.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <a class="brand" href="../"
+          ><img src="../assets/solstice.svg" width="30" height="30" alt="" />Solstice</a
+        >
+        <a class="source" href="https://github.com/jamesyong-42/webgpu-gi">Source code</a>
+        <a class="launch" id="live" href="../?scene=nocturne">
+          Open live demo
+          <svg
+            viewBox="0 0 16 16"
+            width="15"
+            height="15"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            aria-hidden="true"
+          >
+            <path d="M3 13 13 3M4 3h9v9" />
+          </svg>
+        </a>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="heading">
+        <h1>Rendering study</h1>
+        <div class="switch" role="group" aria-label="Scene">
+          <button data-scene="nocturne" aria-pressed="true">After Hours</button>
+          <button data-scene="atrium" aria-pressed="false">The Atrium</button>
+          <button data-scene="cornell" aria-pressed="false">Color Study</button>
+        </div>
+      </div>
+      <div class="layout">
+        <figure>
+          <div class="frame" id="frame">
+            <div class="pane">
+              <img
+                id="after"
+                width="1440"
+                height="810"
+                alt="Updated lighting"
+                src="../assets/nocturne-full.jpg"
+              />
+            </div>
+            <div class="pane old">
+              <img
+                id="before"
+                width="1440"
+                height="810"
+                alt="Original lighting"
+                src="original-nocturne.jpg"
+              />
+            </div>
+            <span class="badge original">Original</span>
+            <span class="badge updated">Updated</span>
+            <div class="line">
+              <svg viewBox="0 0 40 40" aria-hidden="true">
+                <path
+                  d="M16 14l-6 6 6 6m8-12 6 6-6 6"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linejoin="round"
+                  stroke-linecap="round"
+                />
+              </svg>
+            </div>
+            <input
+              type="range"
+              id="wipe"
+              min="0"
+              max="100"
+              value="50"
+              aria-label="Portion showing original lighting"
+              aria-describedby="hint"
+            />
+          </div>
+          <div class="tools">
+            <span id="hint">Drag the divider or use the arrow keys</span>
+            <button id="zoom" aria-pressed="false">
+              <svg
+                viewBox="0 0 18 18"
+                aria-hidden="true"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+              >
+                <circle cx="7.5" cy="7.5" r="5.5" />
+                <path d="m12 12 4 4" />
+              </svg>
+              <span>2× detail</span>
+            </button>
+          </div>
+          <figcaption aria-live="polite">
+            <h2 id="name">After Hours</h2>
+            <p id="look"></p>
+          </figcaption>
+        </figure>
+        <aside aria-label="Measurements">
+          <section>
+            <div class="metric-title">
+              <h2>Lighting error</h2>
+              <select id="field" aria-label="Lighting measurement">
+                <option value="displayed">Filtered</option>
+                <option value="raw">Raw</option>
+              </select>
+            </div>
+            <div id="lighting" class="chart" role="group" aria-label="Normalized RMS error"></div>
+            <p>Balanced · 96 rays per texel. Compared with 1,024 rays per texel on the same surfaces.</p>
+          </section>
+          <section>
+            <div class="metric-title">
+              <h2>Frame time</h2>
+              <select id="phase" aria-label="Timed action">
+                <option value="motion">Move object</option>
+                <option value="camera">Orbit camera</option>
+                <option value="relight">Relight</option>
+                <option value="divider">Drag divider</option>
+                <option value="exposure">Exposure</option>
+              </select>
+            </div>
+            <div class="switch timing-preset" role="group" aria-label="Benchmark preset">
+              <button data-timing="performance" aria-pressed="true">Performance</button>
+              <button data-timing="balanced" aria-pressed="false">Balanced</button>
+            </div>
+            <div id="timing" class="chart" role="group" aria-label="Median completed frame times"></div>
+            <p id="timing-note">
+              Performance · 320 × 180. SwiftShader runs on the CPU. Hardware results will vary.
+            </p>
+          </section>
+          <section class="budget">
+            <div class="metric-title">
+              <h2>GPU memory</h2>
+              <select id="profile" aria-label="Memory profile">
+                <option value="eco">Performance</option>
+                <option value="balanced" selected>Balanced</option>
+                <option value="fine">High</option>
+              </select>
+            </div>
+            <div id="memory"></div>
+            <p id="memory-note">Estimated buffer and texture sizes for the updated renderer.</p>
+          </section>
+          <p id="error" role="status" hidden>
+            Measurements could not be loaded. The full data are available in the validation notes.
+          </p>
+        </aside>
+      </div>
+      <section class="method">
+        <h2>How to read the comparison</h2>
+        <div>
+          <p>
+            Both images are 1440 × 810 captures of the Balanced preset using the same camera and lighting.
+            The left side comes from the
+            <a href="https://github.com/jamesyong-42/webgpu-gi/tree/0e130c4">original release</a>. The right
+            side uses the updated renderer.
+          </p>
+          <p>
+            Lower values are better for lighting error and frame time. Lighting error is normalized RMS
+            error in linear RGB on selected surfaces before exposure and tone mapping. The reference shares
+            the renderer’s geometry and materials. Choose Raw to inspect the estimate before spatial
+            filtering.
+          </p>
+          <p>
+            The frame test alternates the two versions on the same software adapter. It times each
+            submission through queue completion. Select Balanced to include the cost of the new rough
+            reflection and sun filters. The images above use Balanced. Performance keeps a simpler
+            reflection and shadow path.
+          </p>
+        </div>
+      </section>
+      <footer>
+        <a href="https://github.com/jamesyong-42/webgpu-gi/blob/main/docs/research-2026.md"
+          >Graphics research</a
+        >
+        <a href="https://github.com/jamesyong-42/webgpu-gi/blob/main/docs/validation.md"
+          >Validation notes</a
+        >
+        <a href="../docs/quality.json">Light data</a>
+        <a href="../docs/paired.json">Timings</a>
+        <a href="../docs/profiles.json">Memory data</a>
+      </footer>
+    </main>
+  </body>
+</html>

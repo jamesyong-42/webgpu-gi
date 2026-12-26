@@ -13,14 +13,19 @@ const mime = {
   webp: 'image/webp',
   svg: 'image/svg+xml',
   woff2: 'font/woff2',
+  json: 'application/json',
 };
 
 // Serve only the static app. Never expose git metadata or the dependency tree.
 export function serve(port = 3000, host = '127.0.0.1') {
   const server = createServer(async (req, res) => {
     try {
-      const path = new URL(req.url, 'http://localhost').pathname.slice(1) || 'index.html';
-      if (!/^(index\.html|style\.css|lab\.js|(?:src|assets)\/[\w/-]+\.[a-z0-9]+)$/.test(path))
+      const relative = new URL(req.url, 'http://localhost').pathname.slice(1);
+      const path = relative === 'study/' ? 'study/index.html' : relative || 'index.html';
+      if (
+        !/^(index\.html|style\.css|lab\.js|(?:src|assets|study)\/[\w/-]+\.[a-z0-9]+)$/.test(path) &&
+        !/^docs\/(quality|profiles|paired)\.json$/.test(path)
+      )
         throw Error('Unknown file');
       const body = await readFile(new URL(path, root));
       res.writeHead(200, {

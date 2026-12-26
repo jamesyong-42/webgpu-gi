@@ -537,6 +537,28 @@ dd {
   min-width: 0;
   font-size: 13px;
 }
+.study-link {
+  color: var(--muted);
+  display: block;
+  width: fit-content;
+  text-decoration: underline;
+  text-decoration-color: #ffffff46;
+  text-underline-offset: 3px;
+}
+.study-link:hover {
+  color: white;
+}
+.study-link svg {
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.13em;
+}
+#settings .study-link {
+  margin: 15px auto 0;
+}
+#still-controls .study-link {
+  margin-top: 4px;
+}
 #report {
   position: fixed;
   margin: auto;

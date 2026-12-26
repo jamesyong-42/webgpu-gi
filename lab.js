@@ -3,7 +3,7 @@ import { scenes, initialState, lightAt } from './src/scenes.js';
 import { bindCamera, constrain, interpolate } from './src/camera.js';
 import { clamp } from './src/math.js';
 import { saveFrame } from './src/save.js';
-import { resource } from './src/resources.js';
+import { resource, standalone } from './src/resources.js';
 import { softwareAdapter } from './src/benchmark.js';
 import { showBenchmark } from './src/report.js';
 
@@ -272,6 +272,12 @@ function chooseScene(next) {
   showMenu(null);
   scene = next;
   state = { ...initialState(scene), mode, split };
+  if (!standalone) {
+    for (const link of document.querySelectorAll('.study-link')) {
+      link.hidden = false;
+      link.href = 'study/?scene=' + scene.id;
+    }
+  }
   $('scene-name').textContent = scene.name;
   $('motion-name').textContent = scene.motion.angle ? 'Rotation' : 'Sphere lift';
   $('motion').value = 0;
