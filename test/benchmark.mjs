@@ -30,9 +30,9 @@ await inBrowser(async (page, url) => {
     renderer.setScene(scene, profiles[quality]);
     renderer.resize(width, height);
     const state = initialState(scene);
-    const frame = async () => {
+    const frame = async (rebuildAll = false) => {
       const start = performance.now();
-      if (!renderer.draw(state)) throw Error('Unexpected idle sample');
+      if (!renderer.draw(state, { rebuildAll })) throw Error('Unexpected idle sample');
       await renderer.device.queue.onSubmittedWorkDone();
       const elapsed = performance.now() - start;
       await renderer.timer?.completion;
@@ -57,7 +57,7 @@ await inBrowser(async (page, url) => {
       linkedRaysPerTexel: renderer.active * 4,
       coldStartMs: distribution(warmup),
     };
-    for (const phase of ['camera', 'relight', 'motion']) {
+    for (const phase of ['camera', 'relight', 'motion', 'motionReference']) {
       const elapsed = [];
       for (let i = 0; i < samples + 2; i++) {
         if (phase === 'camera') state.camera.yaw += 0.1;
@@ -66,8 +66,8 @@ await inBrowser(async (page, url) => {
           const emission = id === 'nocturne' ? state.lighting.emission + 0.01 : 1;
           state.lighting = lightAt({ ...state.lighting, angle, emission });
         }
-        if (phase === 'motion') state.motion = (i + 1) / (samples + 4);
-        const ms = await frame();
+        if (phase.startsWith('motion')) state.motion = (i + 1) / (samples + 4);
+        const ms = await frame(phase === 'motionReference');
         if (i === 1) gpu.length = 0;
         if (i >= 2) elapsed.push(ms);
       }

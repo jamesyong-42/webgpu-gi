@@ -1,0 +1,269 @@
+{
+  "adapter": [
+    "google",
+    "swiftshader"
+  ],
+  "forcedSoftware": true,
+  "scene": "cornell",
+  "quality": "eco",
+  "width": 320,
+  "height": 180,
+  "texels": 13248,
+  "linkedRaysPerTexel": 48,
+  "coldStartMs": {
+    "count": 28,
+    "median": 178.2,
+    "p95": 484.1
+  },
+  "camera": {
+    "completedFrameMs": {
+      "count": 16,
+      "median": 136.5,
+      "p95": 192.2
+    },
+    "summedPassMs": {
+      "count": 16,
+      "median": 133.645,
+      "p95": 188.714
+    },
+    "passesMs": {
+      "geometry": {
+        "count": 16,
+        "median": 8.954,
+        "p95": 20.916
+      },
+      "shade": {
+        "count": 16,
+        "median": 102.187,
+        "p95": 143.766
+      },
+      "bright": {
+        "count": 16,
+        "median": 0.761,
+        "p95": 8.724
+      },
+      "blurX": {
+        "count": 16,
+        "median": 0.538,
+        "p95": 21.233
+      },
+      "blurY": {
+        "count": 16,
+        "median": 0.508,
+        "p95": 2.424
+      },
+      "present": {
+        "count": 16,
+        "median": 11.45,
+        "p95": 28.685
+      }
+    }
+  },
+  "relight": {
+    "completedFrameMs": {
+      "count": 16,
+      "median": 163.2,
+      "p95": 249.3
+    },
+    "summedPassMs": {
+      "count": 16,
+      "median": 155.256,
+      "p95": 243.61
+    },
+    "passesMs": {
+      "shadow": {
+        "count": 16,
+        "median": 12.501,
+        "p95": 31.231
+      },
+      "inject": {
+        "count": 16,
+        "median": 3.955,
+        "p95": 12.174
+      },
+      "bounce": {
+        "count": 16,
+        "median": 12.171,
+        "p95": 20.945
+      },
+      "filterCards": {
+        "count": 16,
+        "median": 4.441,
+        "p95": 8.882
+      },
+      "geometry": {
+        "count": 16,
+        "median": 9.612,
+        "p95": 22.214
+      },
+      "shade": {
+        "count": 16,
+        "median": 90.597,
+        "p95": 153.185
+      },
+      "bright": {
+        "count": 16,
+        "median": 0.546,
+        "p95": 13.433
+      },
+      "blurX": {
+        "count": 16,
+        "median": 0.519,
+        "p95": 8.257
+      },
+      "blurY": {
+        "count": 16,
+        "median": 0.473,
+        "p95": 7.429
+      },
+      "present": {
+        "count": 16,
+        "median": 10.464,
+        "p95": 28.619
+      }
+    }
+  },
+  "motion": {
+    "completedFrameMs": {
+      "count": 16,
+      "median": 191,
+      "p95": 254.8
+    },
+    "summedPassMs": {
+      "count": 16,
+      "median": 184.216,
+      "p95": 247.687
+    },
+    "passesMs": {
+      "shadow": {
+        "count": 16,
+        "median": 11.549,
+        "p95": 26.576
+      },
+      "inject": {
+        "count": 16,
+        "median": 2.553,
+        "p95": 6.765
+      },
+      "collect": {
+        "count": 16,
+        "median": 1.742,
+        "p95": 5.353
+      },
+      "repair": {
+        "count": 16,
+        "median": 42.962,
+        "p95": 83.877
+      },
+      "bounce": {
+        "count": 16,
+        "median": 3.874,
+        "p95": 8.212
+      },
+      "filterCards": {
+        "count": 16,
+        "median": 2.35,
+        "p95": 5.669
+      },
+      "geometry": {
+        "count": 16,
+        "median": 8.831,
+        "p95": 17.867
+      },
+      "shade": {
+        "count": 16,
+        "median": 87.972,
+        "p95": 130.655
+      },
+      "bright": {
+        "count": 16,
+        "median": 0.905,
+        "p95": 3.453
+      },
+      "blurX": {
+        "count": 16,
+        "median": 0.557,
+        "p95": 5.993
+      },
+      "blurY": {
+        "count": 16,
+        "median": 0.481,
+        "p95": 2.416
+      },
+      "present": {
+        "count": 16,
+        "median": 9.879,
+        "p95": 18.263
+      }
+    }
+  },
+  "motionReference": {
+    "completedFrameMs": {
+      "count": 16,
+      "median": 318.1,
+      "p95": 426.1
+    },
+    "summedPassMs": {
+      "count": 16,
+      "median": 312.426,
+      "p95": 420.307
+    },
+    "passesMs": {
+      "shadow": {
+        "count": 16,
+        "median": 11.705,
+        "p95": 15.829
+      },
+      "inject": {
+        "count": 16,
+        "median": 3.411,
+        "p95": 5.744
+      },
+      "buildLinks": {
+        "count": 16,
+        "median": 190.198,
+        "p95": 203.973
+      },
+      "bounce": {
+        "count": 16,
+        "median": 4.037,
+        "p95": 12.827
+      },
+      "filterCards": {
+        "count": 16,
+        "median": 2.504,
+        "p95": 4.466
+      },
+      "geometry": {
+        "count": 16,
+        "median": 7.631,
+        "p95": 12.256
+      },
+      "shade": {
+        "count": 16,
+        "median": 78.24,
+        "p95": 186.179
+      },
+      "bright": {
+        "count": 16,
+        "median": 0.469,
+        "p95": 2.334
+      },
+      "blurX": {
+        "count": 16,
+        "median": 0.425,
+        "p95": 2.01
+      },
+      "blurY": {
+        "count": 16,
+        "median": 0.452,
+        "p95": 8.813
+      },
+      "present": {
+        "count": 16,
+        "median": 9.364,
+        "p95": 18.301
+      }
+    }
+  }
+}

@@ -76,7 +76,7 @@ function preview() {
 }
 function showStills(error) {
   if (fallback) return;
-  console.warn(error);
+  console.warn(error.message || error);
   fallback = true;
   loading = false;
   playing = false;

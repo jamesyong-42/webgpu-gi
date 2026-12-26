@@ -13,10 +13,12 @@ struct Frame {
   screen: vec4f, // resolution, jitter in pixels
   display: vec4f, // exposure, display mode, split fraction, history weight
   solve: vec4f, // link batch, link capacity (batches), active batches, step
-  settings: vec4f, // history contribution, previous valid, sequence offset, haze
+  settings: vec4f, // history contribution, previous valid, first valid batch, haze
   pivot: vec4f, // initial pivot, first moving primitive
   moved: vec4f, // new pivot, one past last moving primitive
   rotation: vec4f, // cosine and sine of yaw
+  sweepLo: vec4f, // conservative volume of moving objects
+  sweepHi: vec4f,
   post: vec4f, // bloom, frame, reflection control, reserved
 }
 
@@ -52,7 +54,7 @@ struct AtlasSample {
 @group(0) @binding(2) var<storage, read> tree: array<Node>;
 @group(0) @binding(3) var<storage, read> cards: array<vec4u>;
 @group(0) @binding(4) var<storage, read> tiles: array<vec4u>;
-@group(0) @binding(5) var<storage, read_write> links: array<vec4u>;
+@group(0) @binding(5) var<storage, read_write> links: array<u32>;
 @group(0) @binding(6) var shadow: texture_depth_2d;
 @group(0) @binding(7) var visibility: sampler_comparison;
 @group(0) @binding(8) var linearFilter: sampler;

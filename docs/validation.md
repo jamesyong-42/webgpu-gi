@@ -33,10 +33,22 @@ The receiver samples a unit-radiance, downward-facing square with side 2 located
 | None | 0.548310 | 0.548615 |
 | Half | 0.274155 | 0.273346 |
 | Full | 0 | 0 |
-| Full blocker moved out of the way | 0.548310 | 0.548035 |
+| Full blocker moved out of the way | 0.548310 | 0.548615 |
 | Blocker returned | 0 | 0 |
 
 The analytic tests cover specific diffuse transport cases. They do not bound errors in every scene, reflection or material.
+
+### Moving geometry and link reuse
+
+[reuse.mjs](../test/reuse.mjs) interrupts initialization, moves the sculpture several times and compares the entire resulting visibility buffer to a fresh trace at the final pose. The test uses a reduced atlas density of two texels per world unit and 12 samples per texel. The same bit patterns must be recovered for all endpoints, including sky misses, blocked rays and mirror detours.
+
+| Scene | Cached links | Marked for repair | Reused | Mismatches |
+| --- | ---: | ---: | ---: | ---: |
+| The Atrium | 235,200 | 27,791 | 207,409 | 0 |
+| Color Study | 43,392 | 5,624 | 37,768 | 0 |
+| After Hours | 130,752 | 16,034 | 114,718 | 0 |
+
+These counts are scene and sampling dependent. The conservative test deliberately permits false positives, which cost an extra trace. The regression checks that skipping the remaining rays yields the same packed values as a full rebuild.
 
 ## Measure performance
 
@@ -47,17 +59,18 @@ HARDWARE=1 SCENE=atrium QUALITY=balanced WIDTH=1280 HEIGHT=720 SAMPLES=120 npm r
 
 The hardware option uses the browser's chosen adapter and rejects a reported software adapter. Set `CHROME` to override the executable. On a machine with headless GPU restrictions, open the app in a hardware-accelerated browser and inspect **Renderer → GPU passes**. Hover the value for the latest timing breakdown. Timestamp queries are optional.
 
-The benchmark waits for each submission to finish. It records cold frame costs through the first idle point, then changes only the camera, light, or geometry. Each phase skips two initial frames. It reports median and nearest-rank p95 wall time plus per-pass timestamps where supported. Pass times exclude CPU work and browser presentation. Wall time includes submission and queue completion. The UI stops submitting when idle, so an idle FPS number would be misleading.
+The benchmark waits for each submission to finish. It records cold frame costs through the first idle point, then changes only the camera, light, or geometry. The motion sequence is repeated with full retracing as a control. Each phase skips two initial frames. It reports median and nearest-rank p95 wall time plus per-pass timestamps where supported. Pass times exclude CPU work and browser presentation. Wall time includes submission and queue completion. The UI stops submitting when idle, so an idle FPS number would be misleading.
 
 Illustrative software run using Chromium on a four-core cloud workspace, Color Study at 320 × 180, Performance profile, 13,248 active texels, 48 cached endpoints per texel and 16 measured frames per phase.
 
 | Phase | Median completed frame | p95 completed frame | Visibility tracing |
 | --- | ---: | ---: | --- |
-| Orbit | 147.9 ms | 171.3 ms | Skipped |
-| Relight | 190.4 ms | 263.2 ms | Skipped |
-| Move sculpture | 439.9 ms | 707.2 ms | Rebuilt |
+| Orbit | 136.5 ms | 192.2 ms | Skipped |
+| Relight | 163.2 ms | 249.3 ms | Skipped |
+| Move sculpture | 191.0 ms | 254.8 ms | Selective repair |
+| Move sculpture, control | 318.1 ms | 426.1 ms | Full batch |
 
-SwiftShader executes these shaders on the CPU. These results verify which passes run and show the cost on this host. Hardware frame rates have not been measured.
+See [the complete benchmark output](swiftshader.json) for the per-pass distributions. SwiftShader executes these shaders on the CPU. These results verify which passes run and show the cost on this host. Hardware frame rates have not been measured.
 
 ## Regenerate the gallery
 

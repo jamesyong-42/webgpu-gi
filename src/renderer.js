@@ -1,5 +1,5 @@
 import { clamp, cross, mul, orbit, rad, sub, unit, up } from './math.js';
-import { motionAt, refit } from './motion.js';
+import { motionAt, refit, sweptBounds } from './motion.js';
 import { buildAtlas, buildBvh, buildMesh, packObjects } from './geometry.js';
 
 export const profiles = {
@@ -60,7 +60,7 @@ async function compile(device, format) {
       depthStencil: z,
     });
   }
-  ['buildLinks', 'inject', 'bounce', 'filterCards'].forEach(compute);
+  ['buildLinks', 'collect', 'repair', 'inject', 'bounce', 'filterCards'].forEach(compute);
   render('sun', 'shadowVS', null, hdr, depthState);
   render('mesh', 'cameraVS', 'geometryFS', hdr, { ...depthState, depthCompare: 'greater' });
   render('shade', 'fullscreen', 'shade');
@@ -170,7 +170,7 @@ export class Renderer {
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
     });
     this.uniform = device.createBuffer({
-      size: 18 * 16,
+      size: 20 * 16,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     this.comparison = device.createSampler({
@@ -219,7 +219,9 @@ export class Renderer {
     this.lastView = null;
     this.previousSun = null;
     this.motion = 0;
-    this.sequence = 0;
+    this.firstBatch = 0;
+    this.initialized = 0;
+    this.sweep = sweptBounds(scene);
     this.tree = tree;
     this.transform = motionAt(scene, 0).uniform;
     this.indexCount = mesh.indices.length;
@@ -231,8 +233,17 @@ export class Renderer {
       this.world.push(b);
       return b;
     };
-    const links = d.createBuffer({ size: 16 * atlas.texels * batches, usage: GPUBufferUsage.STORAGE });
-    this.world.push(links);
+    const links = d.createBuffer({
+      size: 16 * atlas.texels * batches,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+    });
+    this.links = links;
+    this.jobs = d.createBuffer({
+      size: 4 + 16 * atlas.texels,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+    });
+    this.dispatch = buffer(d, new Uint32Array([0, 1, 1]), GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT);
+    this.world.push(links, this.jobs, this.dispatch);
     const make = (size, format, usage) => {
       const t = texture(d, size, format, usage | GPUTextureUsage.TEXTURE_BINDING);
       this.world.push(t.texture);
@@ -255,7 +266,15 @@ export class Renderer {
     const sun = { 6: shadow, 7: this.comparison };
     this.sunGroup = this.group('sun', { 0: this.uniform });
     this.meshGroup = this.group('mesh', { 0: this.uniform });
-    this.linkGroup = this.group('buildLinks', { ...geo, 4: tiles[4], 5: links, 11: radiance[0] });
+    const paths = { ...geo, 4: tiles[4], 5: links, 11: radiance[0] };
+    this.linkGroup = this.group('buildLinks', paths);
+    this.collectGroup = this.group('collect', {
+      0: this.uniform,
+      5: links,
+      21: this.jobs,
+      22: this.dispatch,
+    });
+    this.repairGroup = this.group('repair', { ...paths, 21: this.jobs });
     this.shadeBindings = { ...geo, ...sun, 8: this.linear, 10: smooth };
     this.pairs = [0, 1].map((i) => ({
       inject: this.group('inject', { ...tiles, ...sun, 10: indirect[i], 13: radiance[i], 14: direct }),
@@ -346,10 +365,10 @@ export class Renderer {
       this.device.queue.writeBuffer(this.treeBuffer, 0, refit(this.tree, current.objects));
       this.transform = current.uniform;
       this.motion = motion;
+      // Walk a ring of batches so successive poses see different directions.
+      // Only batches checked for this pose may enter the next gather.
+      this.firstBatch = (this.firstBatch + this.active) % this.batches;
       this.active = 0;
-      // Geometry invalidates every link. Advance the quadrature independently
-      // so continuous movement never repeats the same four directions.
-      this.sequence = (this.sequence + 4) % 4096;
     }
     const { sun, emission, sky, intensity, skyColor } = lighting;
     const lightKey = [...sun, ...skyColor, ...intensity, sky, emission].join(',');
@@ -429,15 +448,16 @@ export class Renderer {
       state.mode,
       state.split,
       viewHistory,
-      this.active,
+      (this.firstBatch + this.active) % this.batches,
       this.batches,
       Math.min(this.active + 1, this.batches),
       this.steps,
       1 - fresh,
       prior,
-      this.sequence,
+      this.firstBatch,
       this.profile.haze ? state.haze : 0,
       ...this.transform,
+      ...this.sweep,
       state.glow,
       this.drawCount,
       Number(state.reflections),
@@ -470,11 +490,12 @@ export class Renderer {
       pass.setIndexBuffer(this.indices, 'uint32');
       pass.drawIndexed(this.indexCount);
     };
-    const compute = (name, group) => {
+    const compute = (name, group, invocations = this.atlas.texels) => {
       const pass = encoder.beginComputePass(stamp(name));
       pass.setPipeline(this.pipelines[name]);
       pass.setBindGroup(0, group);
-      pass.dispatchWorkgroups(Math.ceil(this.atlas.texels / 64));
+      if (name === 'repair') pass.dispatchWorkgroupsIndirect(this.dispatch, 0);
+      else pass.dispatchWorkgroups(Math.ceil(invocations / 64));
       pass.end();
     };
     if (work.refreshShadow) {
@@ -490,7 +511,15 @@ export class Renderer {
       compute('inject', this.pairs[this.index].inject);
     }
     if (work.build) {
-      compute('buildLinks', this.linkGroup);
+      if (this.initialized < this.batches || options.rebuildAll) {
+        compute('buildLinks', this.linkGroup);
+        this.initialized = Math.min(this.batches, this.initialized + 1);
+      } else {
+        encoder.clearBuffer(this.jobs, 0, 4);
+        encoder.clearBuffer(this.dispatch, 0, 4);
+        compute('collect', this.collectGroup, this.atlas.texels * 4);
+        compute('repair', this.repairGroup);
+      }
       this.active++;
     }
     if (work.solve) {

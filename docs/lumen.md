@@ -13,6 +13,6 @@ Epic's Lumen separates visibility, surface shading and the final gather. The Web
 
 ## What is specific to this implementation
 
-The atlas stores a diffuse solution, while a separate array stores the geometry-dependent ray endpoints. A light edit samples the same connections with new radiance. Moving geometry invalidates those connections. The current implementation rebuilds the whole graph progressively, so a fast animation has fewer valid directions available in each frame.
+The atlas stores a diffuse solution, while a separate array stores the geometry-dependent ray endpoints. A light edit samples the same connections with new radiance. Moving geometry can invalidate a subset of those connections. A conservative motion bound and a GPU work queue select the rays to repair. A fast animation still has fewer validated directions available in each frame.
 
 The scenes are bounded, procedural and designed for analytic intersections. Engine features such as geometry streaming, automatic mesh card generation, distance fields and hardware ray tracing are outside this implementation. See [the renderer](renderer.md) for the actual passes and [validation](validation.md) for the tests.

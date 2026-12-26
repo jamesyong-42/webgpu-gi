@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { PNG } from 'pngjs';
 import { inBrowser } from './browser.mjs';
 import { validateTransport } from './transport.mjs';
+import { validateReuse } from './reuse.mjs';
 
 function measure(bytes) {
   const { data, width, height } = PNG.sync.read(bytes);
@@ -15,6 +17,7 @@ await inBrowser(
     await page.goto(url + 'src/math.js');
     const stats = await page.evaluate(validateTransport);
     console.log('Analytic irradiance checks', stats);
+    console.log('Visibility repair versus full retrace', await page.evaluate(validateReuse));
     await page.goto(url + '?scene=cornell&quality=eco');
     const c = page.locator('canvas');
     await page.waitForFunction(
@@ -70,6 +73,21 @@ await inBrowser(
       links,
       'light edits should reuse the visibility graph'
     );
+    const start = await count();
+    await page.locator('#animate-object').click();
+    await page.locator('#play').click();
+    await waitFrames(start, 5);
+    await page.waitForFunction(
+      () =>
+        document.querySelector('canvas').dataset.links === '1' &&
+        Number(document.querySelector('#motion').value) > 0 &&
+        Number(document.querySelector('#angle').value) !== 65
+    );
+    await page.keyboard.press('m');
+    await page.locator('#play').click();
+    for (const selector of ['#animate-object', '#play'])
+      assert.equal(await page.locator(selector).getAttribute('aria-pressed'), 'false');
+    await page.waitForFunction((n) => document.querySelector('canvas').dataset.links === n, links);
     await page.locator('#next-camera').click();
     assert.equal(await page.locator('#view-number').innerText(), '2 / 3');
     await page.locator('#settings-toggle').click();
@@ -80,6 +98,10 @@ await inBrowser(
     const capture = await download;
     assert.equal(capture.suggestedFilename(), 'solstice-cornell-full.png');
     assert.equal(await capture.failure(), null);
+    const bytes = await readFile(await capture.path());
+    const { width, height } = PNG.sync.read(bytes);
+    assert.deepEqual([width, height], await c.evaluate((el) => [el.width, el.height]));
+    assert(measure(bytes) > 10, 'export should contain a lit image');
     await page.locator('#close-settings').click();
     await page.locator('#reset').click();
     assert.equal(await page.locator('#angle').inputValue(), '-58');

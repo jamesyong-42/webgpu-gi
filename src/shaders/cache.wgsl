@@ -22,30 +22,42 @@ fn cosineRay(n: vec3f, u: vec2f) -> vec3f {
 }
 
 // Each 32-bit entry stores one endpoint, independent of light and camera.
-// Low 16 bits are U. The next 15 are V, or zero to identify a sky direction.
-// The high bit marks a single specular detour. Zero denotes a blocked path.
+// Two 15-bit coordinates leave one bit for a mirror detour and one bit
+// for a path which can interact with the moving assembly.
+const MOVABLE = 0x00008000u;
+const MIRRORED = 0x80000000u;
+const COORDS = 0x7fff7fffu;
+
+fn touchesSweep(origin: vec3f, ray: vec3f, t: f32) -> bool {
+  let hitBox = interval(origin, reciprocal(ray), frame.sweepLo.xyz, frame.sweepHi.xyz);
+  return hitBox.y >= max(0., hitBox.x) && hitBox.x <= t;
+}
+
 fn endpoint(origin: vec3f, ray: vec3f, atlas: vec2f) -> u32 {
   var d = ray;
   var hit = trace(origin, d);
   var p = origin + d * hit.t;
-  var flag = 0u;
+  var flag = select(0u, MOVABLE, frame.pivot.w >= 0. && touchesSweep(origin, d, hit.t));
   if (hit.id != NONE && objects[hit.id].light.w > .95) {
     let n = hitNormal(objects[hit.id], p);
     let start = p + n * EPS;
     d = reflect(d, n);
     hit = trace(start, d);
     p = start + d * hit.t;
-    flag = 0x80000000u;
+    flag |= MIRRORED;
+    if (frame.pivot.w >= 0. && touchesSweep(start, d, hit.t)) {
+      flag |= MOVABLE;
+    }
   }
   if (hit.id == NONE) {
-    return flag | (1u + u32((d.y * .5 + .5) * 65534.));
+    return flag | (1u + u32(clamp(d.y * .5 + .5, 0., 1.) * 32766.));
   }
   let at = project(objects[hit.id], hit.id, p);
   if (!at.valid) {
-    return 0u;
+    return flag;
   }
   let uv = at.xy / atlas;
-  return flag | pack2x16unorm(uv * vec2f(1., .5));
+  return flag | pack2x16unorm(uv * .5);
 }
 
 @compute @workgroup_size(64)
@@ -58,13 +70,57 @@ fn buildLinks(@builtin(global_invocation_id) gid: vec3u) {
   let s = surfaceAt(objects[a.id], a.face, a.uv);
   let seed = vec2f(hash(i), hash(i ^ 0x949097b1u));
   let batch = u32(frame.solve.x);
-  var rays = vec4u(0);
+  let base = (batch * arrayLength(&tiles) * 16u + i) * 4u;
   for (var j = 0u; j < 4u; j++) {
     // A per-texel Cranley-Patterson rotation of a progressive R2 sequence.
-    let u = fract(seed + vec2f(.754877666, .569840296) * (f32(batch * 4u + j) + frame.settings.z));
-    rays[j] = endpoint(s.p + s.n * EPS, cosineRay(s.n, u), vec2f(textureDimensions(outgoing)));
+    let u = fract(seed + vec2f(.754877666, .569840296) * f32(batch * 4u + j));
+    links[base + j] = endpoint(s.p + s.n * EPS, cosineRay(s.n, u), vec2f(textureDimensions(outgoing)));
   }
-  links[batch * arrayLength(&tiles) * 16u + i] = rays;
+}
+
+// A light change never needs new visibility. After a pose change collect
+// only path segments that could have crossed the swept volume. The count
+// also drives an indirect dispatch, with no CPU readback or empty groups.
+struct Jobs {
+  count: atomic<u32>,
+  ray: array<u32>,
+}
+
+@group(0) @binding(21) var<storage, read_write> jobs: Jobs;
+@group(0) @binding(22) var<storage, read_write> workgroups: atomic<u32>;
+
+@compute @workgroup_size(64)
+fn collect(@builtin(global_invocation_id) gid: vec3u) {
+  let stride = arrayLength(&jobs.ray);
+  let i = gid.x;
+  if (i >= stride) {
+    return;
+  }
+  let link = links[u32(frame.solve.x) * stride + i];
+  if ((link & MOVABLE) == 0u) {
+    return;
+  }
+  let offset = atomicAdd(&jobs.count, 1u);
+  jobs.ray[offset] = i;
+  if ((offset & 63u) == 0u) {
+    atomicAdd(&workgroups, 1u);
+  }
+}
+
+@compute @workgroup_size(64)
+fn repair(@builtin(global_invocation_id) gid: vec3u) {
+  if (gid.x >= atomicLoad(&jobs.count)) {
+    return;
+  }
+  let index = jobs.ray[gid.x];
+  let i = index >> 2u;
+  let a = address(i);
+  let s = surfaceAt(objects[a.id], a.face, a.uv);
+  let seed = vec2f(hash(i), hash(i ^ 0x949097b1u));
+  let batch = u32(frame.solve.x);
+  let u = fract(seed + vec2f(.754877666, .569840296) * f32(batch * 4u + (index & 3u)));
+  let link = endpoint(s.p + s.n * EPS, cosineRay(s.n, u), vec2f(textureDimensions(outgoing)));
+  links[batch * arrayLength(&jobs.ray) + index] = link | MOVABLE;
 }
 
 fn reflectance(o: ObjectData) -> vec3f {
@@ -89,15 +145,15 @@ fn inject(@builtin(global_invocation_id) gid: vec3u) {
 }
 
 fn gather(link: u32) -> vec3f {
-  if (link == 0u) {
+  let packed = link & COORDS;
+  if (packed == 0u) {
     return vec3f(0);
   }
-  let weight = select(1., .86, (link & 0x80000000u) != 0u);
-  let packed = link & 0x7fffffffu;
+  let weight = select(1., .86, (link & MIRRORED) != 0u);
   if (packed < 65536u) {
-    return environment(f32(packed - 1u) / 32767. - 1.) * weight;
+    return environment(f32(packed - 1u) / 16383. - 1.) * weight;
   }
-  let uv = unpack2x16unorm(packed) * vec2f(1, 2);
+  let uv = unpack2x16unorm(packed) * 2.;
   return textureSampleLevel(outgoing, linearFilter, uv, 0).rgb * weight;
 }
 
@@ -115,10 +171,11 @@ fn bounce(@builtin(global_invocation_id) gid: vec3u) {
   let batches = min(activeCount, 4u);
   var sum = vec3f(0);
   for (var k = 0u; k < batches; k++) {
-    let batch = (u32(frame.solve.w) * 4u + k) % activeCount;
-    let samples = links[batch * count + i];
+    let ordinal = (u32(frame.solve.w) * 4u + k) % activeCount;
+    let batch = (u32(frame.settings.z) + ordinal) % u32(frame.solve.y);
+    let base = (batch * count + i) * 4u;
     for (var j = 0u; j < 4u; j++) {
-      sum += gather(samples[j]);
+      sum += gather(links[base + j]);
     }
   }
   let old = textureLoad(indirectMap, a.xy, 0).rgb;

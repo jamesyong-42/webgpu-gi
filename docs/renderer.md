@@ -5,8 +5,8 @@ The central decision is to store **visibility separately from lighting**. Rotati
 | Change | Camera samples | Shadow and source atlas | Visibility links | Diffuse estimate |
 | --- | --- | --- | --- | --- |
 | Orbit, zoom, resize or exposure | Reset | Keep | Keep | Keep |
-| Light direction or emission | Reset | Rebuild | Keep | Update with shorter history or cold start |
-| Sculpture pose | Reset | Rebuild | Retrace | Update after a BVH refit |
+| Light direction or emission | Reset | Update sources, refresh shadows for direction changes | Keep | Update with shorter history or cold start |
+| Sculpture pose | Reset | Rebuild | Repair affected paths | Update after a BVH refit |
 | Scene or quality | Reset | Rebuild | Retrace | Cold start |
 
 ## Geometry and storage
@@ -21,9 +21,19 @@ A **card** is a rectangular patch of diffuse light. Boxes use planar cards, elli
 
 [cache.wgsl](../src/shaders/cache.wgsl) takes four new cosine-weighted samples per active texel during each construction step. Each texel has a hash-based shift of an R2 low-discrepancy sequence. A ray sees off-screen and hidden surfaces through the full scene BVH. A smooth metal hit may redirect the path once.
 
-Each 32-bit endpoint packs a 16-bit U and a 15-bit V. The high bit records a mirror detour with a fixed throughput of 0.86. For a sky miss, V is zero and U encodes the final direction's elevation. Zero encodes a blocked path. Sky color depends only on elevation. The area of one half texel at the edge of the atlas leaves room for the reserved code in the supported scene sizes.
+Each 32-bit endpoint packs two 15-bit coordinates, a mirror flag and a motion flag. A mirror detour has a fixed throughput of 0.86. For a sky miss, V is zero and U encodes the final direction's elevation. Two zero coordinates encode a blocked path. Sky color depends only on elevation. Surface lookups start at the first texel center, half a texel from the edge, leaving zero available for the reserved codes.
 
 This representation makes an existing hit inexpensive to relight. It also introduces bias from atlas resolution, bilinear interpolation, quantization and finite directional sampling. Reusing an endpoint never creates a new independent sample.
+
+### Repairing links on the GPU
+
+The allowed motion of an assembly has a conservative bounding box. For a translation, take the union of the bounds at both ends. For a rotation about the vertical axis, bound the radius of every corner around the pivot. Include a small margin for numerical offsets.
+
+A ray whose entire path ends before entering this volume cannot be occluded or revealed by that assembly. The initial trace marks rays that intersect the volume before the first hit, including all rays launched inside it. For mirror paths it checks the second segment too. The same test applies to misses and opaque blockers with no atlas card.
+
+When a pose changes, the GPU collects indices of the marked rays for one batch. The compute shader writes the workgroup count as it appends jobs. An indirect dispatch then updates the small subset of endpoints. The CPU never needs to read the count. A circular batch index lets the gather use only batches validated at the current pose. A batch encountered for the first time always receives a full trace.
+
+This assumes one rigid assembly, known motion bounds and stable material and card indices. A changed topology or motion envelope must rebuild the scene. The light on a static endpoint is free to change because the links encode connectivity rather than stored RGB.
 
 ## Diffuse feedback
 

@@ -4,7 +4,7 @@ Move the sun through a sculpture court. Watch a red wall tint a white pedestal. 
 
 ![Sunlight on a red trefoil above a reflecting pool](assets/atrium-full.jpg)
 
-The renderer computes diffuse light in world space. It keeps the endpoints of visibility rays separate from their radiance. A light edit can reuse the paths. A moving object changes those paths, so the renderer refits the acceleration structure and traces fresh samples. A camera orbit can reuse the entire diffuse solution, including light from objects outside the frame.
+The renderer computes diffuse light in world space. It keeps the endpoints of visibility rays separate from their radiance. A light edit can reuse the paths. A moving object changes those paths, so the renderer refits its acceleration structure and retraces only paths that could meet the sculpture along its motion. A camera orbit can reuse the entire diffuse solution, including light from objects outside the frame.
 
 ## Run
 
@@ -49,7 +49,7 @@ Use query parameters to open a specific view, for example [Color Study with the 
 ## Rendering
 
 1. Rasterize a sun shadow map and inject direct radiance and emission into a surface atlas.
-2. Trace cosine-weighted rays through a threaded bounding volume hierarchy in a WebGPU compute pass. Each static connection fits in four bytes.
+2. Trace cosine-weighted rays through a threaded bounding volume hierarchy in a WebGPU compute pass. Each connection fits in four bytes. A GPU work queue selects paths for retracing when objects move.
 3. Iterate diffuse light transport in two alternating HDR atlases. Keep the world-space result independent of both camera and exposure.
 4. Rasterize visible surfaces into a reverse-Z depth buffer and normal/object buffer. Shade each visible pixel once, including GGX highlights, a traced reflection on polished materials and short-range contact occlusion.
 5. Integrate sunlight through haze, filter bloom and accumulate subpixel samples. Stop submitting GPU work when the image has settled.

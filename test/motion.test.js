@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBvh } from '../src/geometry.js';
-import { motionAt, refit } from '../src/motion.js';
+import { motionAt, refit, sweptBounds } from '../src/motion.js';
 import { scenes } from '../src/scenes.js';
 import { sub } from '../src/math.js';
 
@@ -33,5 +33,19 @@ for (const scene of scenes) {
       }
     }
     assert.deepEqual(refit(tree, motionAt(scene, 0).objects), initial);
+  });
+}
+
+for (const scene of scenes) {
+  test(scene.name + ' conservative motion volume contains all sampled poses', () => {
+    const { first, count } = scene.motion;
+    const box = sweptBounds(scene);
+    for (let i = 0; i <= 100; i++) {
+      const { objects } = motionAt(scene, i / 100);
+      for (const o of objects.slice(first, first + count))
+        for (let j = 0; j < 3; j++) {
+          assert(o.lo[j] >= box[j] && o.hi[j] <= box[4 + j]);
+        }
+    }
   });
 }

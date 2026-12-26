@@ -42,3 +42,32 @@ export function refit(tree, objects) {
   }
   return data;
 }
+
+// A conservative volume that contains every allowed pose. Rotating the XZ
+// extent through a full circle also covers partial rotations. The padding
+// covers the origin offset applied when launching a visibility ray.
+export function sweptBounds(scene) {
+  if (!scene.motion) return [0, 0, 0, 0, 0, 0, 0, 0];
+  const { first, count, pivot, angle, translation } = scene.motion;
+  const assembly = scene.objects.slice(first, first + count);
+  const lo = pivot.map((_, axis) => Math.min(...assembly.map((o) => o.lo[axis])));
+  const hi = pivot.map((_, axis) => Math.max(...assembly.map((o) => o.hi[axis])));
+  if (angle) {
+    const radius = Math.max(
+      ...assembly.map((o) =>
+        Math.hypot(
+          ...[0, 2].map((k) => Math.max(Math.abs(o.lo[k] - pivot[k]), Math.abs(o.hi[k] - pivot[k])))
+        )
+      )
+    );
+    for (const axis of [0, 2]) {
+      lo[axis] = pivot[axis] - radius;
+      hi[axis] = pivot[axis] + radius;
+    }
+  }
+  for (let i = 0; i < 3; i++) {
+    lo[i] += Math.min(0, translation[i]) - 0.003;
+    hi[i] += Math.max(0, translation[i]) + 0.003;
+  }
+  return [...lo, 0, ...hi, 0];
+}
