@@ -1,0 +1,268 @@
+// Compare the gallery's progressive solution to a separate high-sample solve.
+// REFERENCE=path reuses an existing reference after checking the scene layout.
+import { inBrowser } from './browser.mjs';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+
+const shader = await readFile(new URL('./reference.wgsl', import.meta.url), 'utf8');
+const reference = process.env.REFERENCE ? JSON.parse(await readFile(process.env.REFERENCE, 'utf8')) : {};
+const results = {};
+const sceneIds = process.env.SCENE ? [process.env.SCENE] : ['cornell', 'nocturne', 'atrium'];
+const sets = (process.env.BATCHES || '12,24,40').split(',').map(Number);
+if (sets.some((x) => !Number.isSafeInteger(x) || x < 1 || x > 256))
+  throw Error('BATCHES expects integers from 1 through 256.');
+const samples = 1024;
+const rounds = 16;
+const density = 2;
+const shadow = 1024;
+const output = 'test/output/';
+await mkdir(output, { recursive: true });
+
+async function setup({ shader, density, shadow, samples, rounds }) {
+  const { createRenderer } = await import('/src/renderer.js');
+  const { shaderSource } = await import('/src/resources.js');
+  const { scenes, initialState } = await import('/src/scenes.js');
+  const r = await createRenderer(document.createElement('canvas'));
+  const d = r.device;
+  const module = d.createShaderModule({ code: (await shaderSource()) + '\n' + shader });
+  for (const name of ['referenceTrace', 'referenceSweep']) {
+    r.pipelines[name] = await d.createComputePipelineAsync({
+      label: name,
+      layout: 'auto',
+      compute: { module, entryPoint: name },
+    });
+  }
+  // Large receiving surfaces covering the floors, walls and ceiling.
+  const faces = {
+    cornell: [
+      [0, 3],
+      [1, 5],
+      [2, 1],
+      [3, 0],
+    ],
+    nocturne: [
+      [0, 3],
+      [1, 2],
+      [2, 1],
+      [3, 0],
+      [4, 5],
+    ],
+    atrium: [
+      [0, 3],
+      [1, 3],
+      [2, 3],
+      [5, 5],
+      [6, 0],
+    ],
+  };
+  let state, layout;
+  globalThis.selectScene = (id, batches) => {
+    const scene = scenes.find((s) => s.id === id);
+    if (!scene) throw Error('Unknown scene ' + id);
+    r.setScene(scene, { density, shadow, batches, haze: false });
+    if (r.batches !== batches) throw Error('The requested link count exceeds the buffer budget');
+    state = initialState(scene);
+    const { width, height, texels, cards } = r.atlas;
+    const rectangles = faces[id].map(([id, face]) => {
+      const base = (id * 6 + face) * 4;
+      return Array.from(cards.slice(base, base + 4));
+    });
+    if (rectangles.some(([, , w, h]) => !(w && h))) throw Error('Missing receiver');
+    layout = { id, width, height, texels, rectangles, density, shadow, samples, rounds };
+    return layout;
+  };
+  async function read(texture) {
+    const { width, height, rectangles } = layout;
+    const bytesPerRow = Math.ceil((width * 8) / 256) * 256;
+    const dest = d.createBuffer({
+      size: bytesPerRow * height,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    });
+    const enc = d.createCommandEncoder();
+    enc.copyTextureToBuffer({ texture }, { buffer: dest, bytesPerRow }, [width, height]);
+    d.queue.submit([enc.finish()]);
+    await dest.mapAsync(GPUMapMode.READ);
+    const data = new DataView(dest.getMappedRange());
+    const values = [];
+    for (const [x, y, w, h] of rectangles) {
+      for (let j = 0; j < h; j++)
+        for (let i = 0; i < w; i++)
+          for (let c = 0; c < 3; c++) {
+            values.push(data.getFloat16((y + j) * bytesPerRow + (x + i) * 8 + c * 2, true));
+          }
+    }
+    dest.destroy();
+    return values;
+  }
+  globalThis.solveReference = async () => {
+    const { width, height, texels } = layout;
+    const resources = [];
+    const storage = (data) => {
+      const b = d.createBuffer({
+        size: data.byteLength,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.STORAGE,
+      });
+      d.queue.writeBuffer(b, 0, data);
+      resources.push(b);
+      return b;
+    };
+    const image = () => {
+      const t = d.createTexture({
+        size: [width, height],
+        format: 'rgba16float',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_SRC,
+      });
+      resources.push(t);
+      return { texture: t, view: t.createView() };
+    };
+    const links = d.createBuffer({ size: texels * samples * 4, usage: GPUBufferUsage.STORAGE });
+    const block = d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    resources.push(links, block);
+    const maps = [image(), image()],
+      direct = image(),
+      h = image();
+    const world = { 1: r.objectBuffer, 3: storage(r.atlas.cards), 4: storage(r.atlas.blocks) };
+    const inject = r.group('inject', {
+      ...world,
+      0: r.uniform,
+      6: r.shadow,
+      7: r.comparison,
+      10: h,
+      13: maps[0],
+      14: direct,
+    });
+    const trace = r.group('referenceTrace', {
+      ...world,
+      0: r.uniform,
+      2: r.treeBuffer,
+      5: links,
+      11: maps[0],
+      30: block,
+    });
+    const sweep = maps.map((map, i) =>
+      r.group('referenceSweep', {
+        ...world,
+        0: r.uniform,
+        5: links,
+        8: r.linear,
+        9: direct,
+        11: map,
+        12: h,
+        13: maps[1 - i],
+      })
+    );
+    async function compute(name, group, n = 1) {
+      const enc = d.createCommandEncoder();
+      const pass = enc.beginComputePass();
+      pass.setPipeline(r.pipelines[name]);
+      pass.setBindGroup(0, group);
+      pass.dispatchWorkgroups(Math.ceil(texels / 64), n);
+      pass.end();
+      d.queue.submit([enc.finish()]);
+      await d.queue.onSubmittedWorkDone();
+    }
+    r.draw(state, { computeOnly: true });
+    await compute('inject', inject);
+    for (let k = 0; k < samples; k += 16) {
+      d.queue.writeBuffer(block, 0, new Uint32Array([k, 0, 0, 0]));
+      await compute('referenceTrace', trace, Math.min(samples - k, 16));
+    }
+    let first;
+    for (let k = 0; k < rounds; k++) {
+      await compute('referenceSweep', sweep[k % 2]);
+      if (!k) first = await read(h.texture);
+    }
+    const settled = await read(h.texture);
+    for (const item of resources) item.destroy();
+    return { layout, first, settled };
+  };
+  globalThis.solveGallery = async () => {
+    let first;
+    while (!r.settled) {
+      r.draw(state, { computeOnly: true });
+      if (r.age === 1) first = await read(r.indirect[r.index].texture);
+      await d.queue.onSubmittedWorkDone();
+    }
+    return { first, settled: await read(r.indirect[r.index].texture) };
+  };
+  globalThis.finishTests = () => r.destroy();
+}
+
+// Apply the same separable 1-2-1 stencil on each receiver in both solutions
+// to isolate sampling error from smoothing bias. Also report the raw tiles.
+function filter(values, layout) {
+  const filtered = [];
+  let start = 0;
+  for (const [, , w, h] of layout.rectangles) {
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++)
+        for (let c = 0; c < 3; c++) {
+          let sum = 0;
+          for (let v = -1; v <= 1; v++)
+            for (let u = -1; u <= 1; u++) {
+              const i = Math.max(0, Math.min(w - 1, x + u)),
+                j = Math.max(0, Math.min(h - 1, y + v));
+              sum += values[start + (j * w + i) * 3 + c] * (u ? 1 : 2) * (v ? 1 : 2);
+            }
+          filtered.push(sum / 16);
+        }
+    start += w * h * 3;
+  }
+  return filtered;
+}
+function metrics(test, ref) {
+  assert.equal(test.length, ref.length);
+  let sq = 0,
+    bias = 0,
+    sum = 0,
+    energy = 0;
+  for (let i = 0; i < test.length; i++) {
+    const d = test[i] - ref[i];
+    sq += d * d;
+    bias += d;
+    sum += ref[i];
+    energy += ref[i] ** 2;
+  }
+  assert(Number.isFinite(sq) && energy > 0);
+  return {
+    rmse: Math.sqrt(sq / ref.length),
+    normalizedRMSE: Math.sqrt(sq / energy),
+    relativeBias: bias / sum,
+  };
+}
+await inBrowser(
+  async (page, url) => {
+    await page.goto(url + 'src/math.js');
+    await page.evaluate(setup, { shader, density, shadow, samples, rounds });
+    for (const id of sceneIds) {
+      const select = (batches) =>
+        page.evaluate(({ id, batches }) => globalThis.selectScene(id, batches), { id, batches });
+      if (!reference[id]) {
+        console.error(new Date().toISOString(), 'Computing reference', id);
+        await select(1);
+        reference[id] = await page.evaluate(() => globalThis.solveReference());
+        await writeFile(output + 'reference.json', JSON.stringify(reference));
+      }
+      const ref = reference[id];
+      const stats = { receivers: ref.settled.length / 3 };
+      for (const batches of sets) {
+        assert.deepEqual(await select(batches), ref.layout);
+        const a = await page.evaluate(() => globalThis.solveGallery());
+        const phases = {};
+        for (const stage of ['first', 'settled']) {
+          phases[stage] = {
+            raw: metrics(a[stage], ref[stage]),
+            filtered: metrics(filter(a[stage], ref.layout), filter(ref[stage], ref.layout)),
+          };
+        }
+        stats[batches * 4] = phases;
+        console.error(new Date().toISOString(), id, batches * 4, phases.settled.filtered);
+      }
+      results[id] = stats;
+      await writeFile(output + 'quality.json', JSON.stringify(results, null, 2) + '\n');
+    }
+    await page.evaluate(() => globalThis.finishTests());
+  },
+  { hardware: process.env.HARDWARE === '1' }
+);
+console.log(JSON.stringify(results, null, 2));
