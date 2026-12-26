@@ -1,8 +1,42 @@
 @group(0) @binding(28) var<storage, read> barriers: array<u32>;
 
+// On a cut omit disconnected neighbors, even when the lighting is noisy.
+// With a noise estimate, attenuate taps across a resolved radiance edge.
+fn neighborhood(p: vec2i, lo: vec2i, hi: vec2i, mask: u32, pilot: vec4f) -> vec4f {
+  let adaptive = pilot.w >= 0.;
+  var center = vec4f(0);
+  if (adaptive) {
+    center = textureLoad(indirectMap, p, 0);
+  }
+  var sum = vec4f(0);
+  var total = 0.;
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      let tap = clamp(p + vec2i(x, y), lo, hi);
+      let d = tap - p;
+      if ((mask & (1u << u32(14 + d.x + 3 * d.y))) != 0u) {
+        continue;
+      }
+      var w = select(1., 2., x == 0) * select(1., 2., y == 0);
+      let value = textureLoad(indirectMap, tap, 0);
+      if (adaptive) {
+        let delta = value.rgb - center.rgb;
+        // Give most of the confidence estimate to the neighborhood.
+        // An unusually quiet pair should not harden a noisy patch.
+        let noise = 12. * pilot.w + 2. * (value.w + center.w);
+        let floorValue = .00016 * dot(pilot.rgb, pilot.rgb);
+        let contrast = dot(delta, delta) / max(1e-10, noise + floorValue);
+        w /= 1. + sq(contrast);
+      }
+      sum += value * w;
+      total += w;
+    }
+  }
+  return sum / total;
+}
+
 // On an open surface four bilinear taps implement the 3x3 binomial
-// filter. At a cut, explicitly omit disconnected neighbors and normalize
-// the remaining taps. The filtered atlas never feeds the lighting solve.
+// filter. The filtered atlas never feeds the lighting solve.
 @compute @workgroup_size(64)
 fn filterCards(@builtin(global_invocation_id) gid: vec3u) {
   if (gid.x >= arrayLength(&tiles) * 16u) {
@@ -14,33 +48,23 @@ fn filterCards(@builtin(global_invocation_id) gid: vec3u) {
   let hi = rect.xy + rect.zw - 1;
   let atlas = textureDimensions(indirectMap);
   let mask = barriers[a.xy.y * atlas.x + a.xy.x];
-  var sum = vec3f(0);
+  var sum = vec4f(0);
   if (mask == 0u) {
     let low = vec2f(rect.xy) + .5001;
     let high = vec2f(hi) + .4999;
     for (var i = 0; i < 4; i++) {
       let at = vec2f(p + vec2i(i & 1, i >> 1));
       let uv = clamp(at, low, high) / vec2f(atlas);
-      sum += textureSampleLevel(indirectMap, linearFilter, uv, 0).rgb;
+      sum += textureSampleLevel(indirectMap, linearFilter, uv, 0);
     }
     sum *= .25;
   } else {
-    var total = 0.;
-    for (var y = -1; y <= 1; y++) {
-      for (var x = -1; x <= 1; x++) {
-        let tap = clamp(p + vec2i(x, y), rect.xy, hi);
-        let d = tap - p;
-        if ((mask & (1u << u32(14 + d.x + 3 * d.y))) != 0u) {
-          continue;
-        }
-        let w = select(1., 2., x == 0) * select(1., 2., y == 0);
-        sum += textureLoad(indirectMap, tap, 0).rgb * w;
-        total += w;
-      }
-    }
-    sum /= total;
+    sum = neighborhood(p, rect.xy, hi, mask, vec4f(-1));
   }
-  textureStore(filteredOut, p, vec4f(sum, f32(mask & 1023u)));
+  if (sum.w >= 0.) {
+    sum = neighborhood(p, rect.xy, hi, mask, sum);
+  }
+  textureStore(filteredOut, p, vec4f(sum.rgb, f32(mask & 1023u)));
 }
 
 // Each edge stores one of 31 locations. Snap interpolation to the

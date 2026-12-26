@@ -277,22 +277,34 @@ fn gatherMoving(i: u32, count: u32) -> vec3f {
   return (freshSum + f32(4u - freshCount) * fixedMean) * .25;
 }
 
-fn gatherActive(i: u32, count: u32) -> vec3f {
+fn gatherActive(i: u32, count: u32) -> vec4f {
   // Moving receivers have no stable directions. They use the single
   // repaired batch through the ordinary progressive path below.
   if (frame.post.w > .5 && !inMotion(f32(tiles[i >> 4u].x))) {
-    return gatherMoving(i, count);
+    return vec4f(gatherMoving(i, count), -1.);
   }
   let activeCount = u32(frame.solve.z);
   if (frame.center.w > .5) {
     var total = vec3f(0);
+    var prefix = vec3f(0);
+    let split = activeCount / 2u;
     for (var b = 0u; b < activeCount; b++) {
       let packedBatch = readLinks[b * count + i];
       for (var j = 0u; j < 4u; j++) {
         total += gatherLink(packedBatch[j]);
       }
+      if (b + 1u == split) {
+        prefix = total;
+      }
     }
-    return total / (4. * f32(activeCount));
+    // The prefix and suffix see the same outgoing field. Estimate noise
+    // from their disagreement without extra rays or reordered additions.
+    // For m and n-m batches, the scale on |meanA-meanB|^2 is m(n-m)/n^2.
+    // A progressive sequence correlates the halves, so this is a guide.
+    let mean = total / (4. * f32(activeCount));
+    let d = prefix / (4. * f32(max(1u, split))) - mean;
+    let v = dot(d, d) * f32(split) / f32(activeCount - split);
+    return vec4f(mean, select(-1., v, split > 0u));
   }
   let batches = min(activeCount, 4u);
   var sum = vec3f(0);
@@ -304,7 +316,7 @@ fn gatherActive(i: u32, count: u32) -> vec3f {
       sum += gatherLink(packedBatch[j]);
     }
   }
-  return sum / (4. * f32(batches));
+  return vec4f(sum / (4. * f32(batches)), -1.);
 }
 
 // Jacobi feedback in linear radiance. Cosine-weighted directions absorb
@@ -318,9 +330,12 @@ fn bounce(@builtin(global_invocation_id) gid: vec3u) {
   }
   let a = address(i);
   let old = textureLoad(indirectMap, a.xy, 0).rgb;
-  let estimate = gatherActive(i, count) * select(1., 4. / 3., frame.sweepHi.w > 0.);
-  let light = mix(estimate, old, frame.settings.x);
+  let estimate = gatherActive(i, count);
+  let factor = select(1., 4. / 3., frame.sweepHi.w > 0.);
+  let light = mix(estimate.rgb * factor, old, frame.settings.x);
   let direct = textureLoad(directMap, a.xy, 0).rgb;
-  textureStore(indirectOut, a.xy, vec4f(light, 1));
+  // Negative alpha leaves the progressive display filter in its fast mode.
+  let noise = clamp(estimate.w * factor * factor, -1., 65504.);
+  textureStore(indirectOut, a.xy, vec4f(light, noise));
   textureStore(outgoingOut, a.xy, vec4f(direct + reflectance(objects[a.id]) * light, 1));
 }

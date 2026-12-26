@@ -100,9 +100,9 @@ fn edgeScan(@builtin(global_invocation_id) gid: vec3u) {
           src.setFloat16(p, ((u + 7 * v) % 13) / 16, true);
           src.setFloat16(p + 2, (u === 0 || u === w - 1) && (v === 0 || v === h - 1) ? 1 : 0, true);
           src.setFloat16(p + 4, j % 8 ? 0 : 16, true);
+          src.setFloat16(p + 6, -1, true);
         }
     }
-    d.queue.writeTexture({ texture: input }, src.buffer, { bytesPerRow }, size);
     function storage(data) {
       const resource = d.createBuffer({
         size: data.byteLength,
@@ -125,16 +125,22 @@ fn edgeScan(@builtin(global_invocation_id) gid: vec3u) {
       15: output.createView(),
       28: storage(new Uint32Array(width * height)),
     });
-    const cmd = d.createCommandEncoder(),
-      filter = cmd.beginComputePass();
-    filter.setPipeline(r.pipelines.filterCards);
-    filter.setBindGroup(0, bindings);
-    filter.dispatchWorkgroups(Math.ceil(texels / 64));
-    filter.end();
-    cmd.copyTextureToBuffer({ texture: output }, { buffer: out, bytesPerRow }, size);
-    d.queue.submit([cmd.finish()]);
-    await out.mapAsync(GPUMapMode.READ);
-    const data = new DataView(out.getMappedRange());
+    async function runFilter() {
+      d.queue.writeTexture({ texture: input }, src.buffer, { bytesPerRow }, size);
+      const cmd = d.createCommandEncoder(),
+        filter = cmd.beginComputePass();
+      filter.setPipeline(r.pipelines.filterCards);
+      filter.setBindGroup(0, bindings);
+      filter.dispatchWorkgroups(Math.ceil(texels / 64));
+      filter.end();
+      cmd.copyTextureToBuffer({ texture: output }, { buffer: out, bytesPerRow }, size);
+      d.queue.submit([cmd.finish()]);
+      await out.mapAsync(GPUMapMode.READ);
+      const data = new DataView(out.getMappedRange().slice(0));
+      out.unmap();
+      return data;
+    }
+    const data = await runFilter();
     const limit = (value, size) => Math.max(0, Math.min(size - 1, value));
     let maxError = 0,
       adjacent = 0;
@@ -156,7 +162,42 @@ fn edgeScan(@builtin(global_invocation_id) gid: vec3u) {
     }
     if (!(maxError < 0.002 && adjacent < 0.001))
       throw Error('Card filter error ' + JSON.stringify({ maxError, adjacent }));
-    return { ...stats, texels, maxError, adjacent };
+
+    // A sharp lighting step on a continuous card has no geometric cut.
+    // A good noise estimate must suppress a checkerboard on both sides
+    // without exchanging their mean colors. Check both axis directions.
+    const points = [];
+    const amplitude = 1 / 32;
+    for (let j = 0; j < cards.length; j += 4) {
+      const [x, y, w, h] = cards.slice(j, j + 4);
+      for (let v = 0; v < h; v++)
+        for (let u = 0; u < w; u++) {
+          const p = (x + u + (y + v) * width) * 8;
+          const t = j % 8 ? u - w / 2 : v - h / 2;
+          const expected = t < 0 ? 0.125 : 0.875;
+          src.setFloat16(p, expected + ((u + v) % 2 ? amplitude : -amplitude), true);
+          src.setFloat16(p + 2, 0, true);
+          src.setFloat16(p + 4, 0, true);
+          src.setFloat16(p + 6, amplitude ** 2, true);
+          points.push({ p, expected, edge: t === -1 || t === 0 });
+        }
+    }
+    const filtered = await runFilter();
+    let edgePeak = 0,
+      flatSum = 0,
+      flatCount = 0;
+    for (const { p, expected, edge } of points) {
+      const difference = filtered.getFloat16(p, true) - expected;
+      if (edge) edgePeak = Math.max(edgePeak, Math.abs(difference));
+      else {
+        flatSum += difference ** 2;
+        flatCount++;
+      }
+    }
+    const flatRMS = Math.sqrt(flatSum / flatCount);
+    if (!(edgePeak < amplitude && flatRMS < amplitude / 3))
+      throw Error('Noise-guided reconstruction ' + JSON.stringify({ edgePeak, flatRMS }));
+    return { ...stats, texels, maxError, adjacent, amplitude, edgePeak, flatRMS };
   } finally {
     r.destroy();
   }
