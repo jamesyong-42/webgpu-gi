@@ -11,6 +11,7 @@
     "test:offline": "npm run build && node test/offline.mjs",
     "test:report": "node test/report.mjs",
     "test:quality": "node test/quality.mjs",
+    "test:sequence": "node test/sequence.mjs",
     "test:paths": "node test/paths.mjs",
     "test:profiles": "node test/profiles.mjs",
     "test:study": "node test/study.mjs",

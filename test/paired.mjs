@@ -21,6 +21,7 @@ const params = {
 if (![params.width, params.height, params.samples].every((n) => Number.isSafeInteger(n) && n > 0))
   throw Error('Bad dimensions or sample count');
 const source = [revision(directory), revision('.')];
+const trees = [directory, '.'].map((cwd) => git(cwd, 'rev-parse', 'HEAD:src'));
 await inBrowser(async (page, url) => {
   await mountCheckout(page, url, directory, 'baseline/');
   await page.goto(url + 'src/math.js');
@@ -125,5 +126,5 @@ await inBrowser(async (page, url) => {
     for (const { r } of runs) r.destroy();
     return output;
   }, params);
-  console.log(JSON.stringify({ source, ...params, ...report }, null, 2));
+  console.log(JSON.stringify({ source, trees, ...params, ...report }, null, 2));
 }, params);
