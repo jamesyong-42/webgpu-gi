@@ -118,6 +118,22 @@ export async function validateTransport() {
   stats.varied = maximum(await read(), target);
   check(stats.varied, 0, 0.004, 'varied wall equilibrium');
 
+  // Six black interior walls share atlas edges with a bright panel on
+  // the outside of the sealed chamber. No light can reach the interior.
+  const sealed = walls(() => ({ albedo: [0, 0, 0] }));
+  const exterior = sceneBuilder();
+  exterior.box([0, 1.5, 0], [2, 0.1, 2], { albedo: [0, 0, 0], emission: [64, 64, 64] }, { faces: 8 });
+  sealed.objects.push(...exterior.objects);
+  stats.edgeLeak = 0;
+  for (const density of [8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30]) {
+    r.setScene(sealed, { ...profile, density, batches: 2 });
+    advance(2);
+    const chamber = (await read()).slice(0, 6);
+    const leak = maximum(chamber, [0, 0, 0]);
+    check(leak, 0, 1e-5, 'exterior emitter leaking through atlas at density ' + density);
+    stats.edgeLeak = Math.max(stats.edgeLeak, leak);
+  }
+
   // Analytic parallel-panel form factor. Use the actual offset of each
   // sample origin. Compare tile means and count every direction once.
   function corner(x, y) {

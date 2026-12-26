@@ -22,7 +22,11 @@ The CPU tests cover geometry, transforms, atlas packing and dispatch coverage, B
 
 Six inward-facing surfaces have emission (0.5, 0.125, 0.5625) and reflectance (0.5, 0.75, 0.25). Every ray should hit a surface of equal outgoing radiance. For emission e and albedo ρ, the exact recurrence is H₀ = 0, Hₖ₊₁ = e + ρHₖ. The solution after k full updates is e(1 − ρᵏ)/(1 − ρ). The limiting RGB value is (1, 0.5, 0.75).
 
-Measured maximum absolute channel errors on SwiftShader were zero at updates 1, 2 and 4, and 0.000116 at update 16. The shipped temporal schedule with 32 batches had 0.006104 maximum absolute error relative to equilibrium at its stop point. Turning all emitters off cleared the cache in one update. A second enclosure uses alternating wall colors and per-wall emission (1 − ρ)H*, yielding the same prescribed equilibrium.
+Measured maximum absolute channel errors on SwiftShader were zero at updates 1, 2 and 4, and 0.000116 at update 16. The shipped temporal schedule with 32 batches had 0.005859 maximum absolute error relative to equilibrium at its stop point. Turning all emitters off cleared the cache in one update. A second enclosure uses alternating wall colors and per-wall emission (1 − ρ)H*, yielding the same prescribed equilibrium.
+
+### Atlas isolation
+
+Six black interior walls share texture boundaries with a panel of radiance 64 outside the closed room. The exact interior result is zero. Quantizing the ray endpoints used to push some bilinear samples across a card boundary. The maximum spurious value on SwiftShader was 0.039795. After reserving a margin for rounding, all 12 atlas densities from 8 through 30 in steps of two measured zero. This check isolates a texture addressing problem. Thin geometry or low-resolution shadows can still cause other kinds of light leaks.
 
 ### Parallel panel
 
@@ -61,7 +65,7 @@ The hardware option uses the browser's chosen adapter and rejects a reported sof
 
 The benchmark waits for each submission to finish. It records cold frame costs through the first idle point, then changes only the camera, light, or geometry. The motion sequence is repeated with full retracing as a control. Each phase skips two initial frames. It reports median and nearest-rank p95 wall time plus per-pass timestamps where supported. Pass times exclude CPU work and browser presentation. Wall time includes submission and queue completion. The UI stops submitting when idle, so an idle FPS number would be misleading.
 
-Illustrative software run using Chromium on a four-core cloud workspace, Color Study at 320 × 180, Performance profile, 13,248 active texels, 48 cached endpoints per texel and 16 measured frames per phase.
+Illustrative software run at [60d4d83](https://github.com/jamesyong-42/webgpu-gi/commit/60d4d83) using Chromium on a four-core cloud workspace, Color Study at 320 × 180, Performance profile, 13,248 active texels, 48 cached endpoints per texel and 16 measured frames per phase.
 
 | Phase | Median completed frame | p95 completed frame | Visibility tracing |
 | --- | ---: | ---: | --- |

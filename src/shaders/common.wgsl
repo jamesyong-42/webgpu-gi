@@ -102,7 +102,7 @@ fn faceAxes(q: vec3f, axis: u32) -> vec2f {
   return select(select(q.xy, q.xz, axis == 1u), q.yz, axis == 0u);
 }
 
-fn project(o: ObjectData, id: u32, p: vec3f) -> AtlasSample {
+fn project(o: ObjectData, id: u32, p: vec3f, atlas: vec2f) -> AtlasSample {
   let q = localPoint(o, p);
   let axis = dominant(q);
   var face = axis * 2u + select(0u, 1u, q[axis] > 0.);
@@ -120,7 +120,11 @@ fn project(o: ObjectData, id: u32, p: vec3f) -> AtlasSample {
     }
   }
   let card = vec4f(cards[id * 6u + face]);
-  let xy = card.xy + clamp((uv * .5 + .5) * card.zw, vec2f(.5), max(card.zw - .5, vec2f(.5)));
+  // The 15-bit link rounds UVs by at most 1/65535 per axis. Reserve a
+  // little more than that inside both edge texel centers, so bilinear
+  // sampling cannot pick up light from the next card after quantization.
+  let margin = vec2f(.5) + atlas / 64000.;
+  let xy = card.xy + clamp((uv * .5 + .5) * card.zw, margin, max(card.zw - margin, margin));
   return AtlasSample(xy, card.z > 0.);
 }
 

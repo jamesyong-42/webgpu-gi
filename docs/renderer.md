@@ -15,7 +15,7 @@ The central decision is to store **visibility separately from lighting**. Rotati
 
 A **card** is a rectangular patch of diffuse light. Boxes use planar cards, ellipsoids use six projected faces and cylinders use a mantle plus caps. Rectangles are sized by the dimensions of each face, rounded to blocks of 4 × 4 and packed on shelves. Workgroups process four blocks each. Unused atlas space consumes texture memory but no visibility links. Hidden faces may be omitted. Hitting an omitted face blocks a ray.
 
-[common.wgsl](../src/shaders/common.wgsl) maps a card texel to world position and normal and maps a ray hit back to a card. Each texture lookup is constrained to the texel centers inside one rectangle. The display filter also clamps its taps to that rectangle.
+[common.wgsl](../src/shaders/common.wgsl) maps a card texel to world position and normal and maps a ray hit back to a card. Packing a normalized coordinate at half scale into a 16-bit unsigned normalized value introduces up to 1/65535 error after decoding. Lookups stay 1/64000 of the atlas extent inside the edge texel centers to absorb that rounding. The display filter also clamps its taps to the same rectangle.
 
 ## Visibility graph
 

@@ -89,12 +89,12 @@ fn baseColor(o: ObjectData, p: vec3f, n: vec3f) -> vec3f {
 }
 
 fn irradiance(o: ObjectData, id: u32, p: vec3f) -> vec3f {
-  let uv = project(o, id, p);
+  let atlas = vec2f(textureDimensions(indirectMap));
+  let uv = project(o, id, p, atlas);
   if (!uv.valid) {
     return vec3f(0);
   }
-  return
-    textureSampleLevel(indirectMap, linearFilter, uv.xy / vec2f(textureDimensions(indirectMap)), 0).rgb;
+  return textureSampleLevel(indirectMap, linearFilter, uv.xy / atlas, 0).rgb;
 }
 
 fn viewMode(x: f32) -> u32 {

@@ -33,7 +33,7 @@ fn touchesSweep(origin: vec3f, ray: vec3f, t: f32) -> bool {
   return hitBox.y >= max(0., hitBox.x) && hitBox.x <= t;
 }
 
-fn endpoint(origin: vec3f, ray: vec3f, atlas: vec2f) -> u32 {
+fn endpoint(origin: vec3f, ray: vec3f) -> u32 {
   var d = ray;
   var hit = trace(origin, d);
   var p = origin + d * hit.t;
@@ -52,12 +52,18 @@ fn endpoint(origin: vec3f, ray: vec3f, atlas: vec2f) -> u32 {
   if (hit.id == NONE) {
     return flag | (1u + u32(clamp(d.y * .5 + .5, 0., 1.) * 32766.));
   }
-  let at = project(objects[hit.id], hit.id, p);
+  let atlas = vec2f(textureDimensions(outgoing));
+  let at = project(objects[hit.id], hit.id, p, atlas);
   if (!at.valid) {
     return flag;
   }
-  let uv = at.xy / atlas;
-  return flag | pack2x16unorm(uv * .5);
+  return flag | pack2x16unorm(at.xy * .5 / atlas);
+}
+
+fn makeLink(s: Surface, seed: vec2f, sampleIndex: u32) -> u32 {
+  // A per-texel Cranley-Patterson rotation of a progressive R2 sequence.
+  let u = fract(seed + vec2f(.754877666, .569840296) * f32(sampleIndex));
+  return endpoint(s.p + s.n * EPS, cosineRay(s.n, u));
 }
 
 @compute @workgroup_size(64)
@@ -72,9 +78,7 @@ fn buildLinks(@builtin(global_invocation_id) gid: vec3u) {
   let batch = u32(frame.solve.x);
   let base = (batch * arrayLength(&tiles) * 16u + i) * 4u;
   for (var j = 0u; j < 4u; j++) {
-    // A per-texel Cranley-Patterson rotation of a progressive R2 sequence.
-    let u = fract(seed + vec2f(.754877666, .569840296) * f32(batch * 4u + j));
-    links[base + j] = endpoint(s.p + s.n * EPS, cosineRay(s.n, u), vec2f(textureDimensions(outgoing)));
+    links[base + j] = makeLink(s, seed, batch * 4u + j);
   }
 }
 
@@ -118,8 +122,7 @@ fn repair(@builtin(global_invocation_id) gid: vec3u) {
   let s = surfaceAt(objects[a.id], a.face, a.uv);
   let seed = vec2f(hash(i), hash(i ^ 0x949097b1u));
   let batch = u32(frame.solve.x);
-  let u = fract(seed + vec2f(.754877666, .569840296) * f32(batch * 4u + (index & 3u)));
-  let link = endpoint(s.p + s.n * EPS, cosineRay(s.n, u), vec2f(textureDimensions(outgoing)));
+  let link = makeLink(s, seed, batch * 4u + (index & 3u));
   links[batch * arrayLength(&jobs.ray) + index] = link | MOVABLE;
 }
 
