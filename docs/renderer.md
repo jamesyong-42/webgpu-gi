@@ -31,9 +31,15 @@ The allowed motion of an assembly has a conservative bounding box. For a transla
 
 A ray whose entire path ends before entering this volume cannot be occluded or revealed by that assembly. The initial trace marks rays that intersect the volume before the first hit, including all rays launched inside it. For mirror paths it checks the second segment too. The same test applies to misses and opaque blockers with no atlas card.
 
-When a pose changes, the GPU collects indices of the marked rays for one batch. The compute shader writes the workgroup count as it appends jobs. An indirect dispatch then updates the small subset of endpoints. The CPU never needs to read the count. A circular batch index lets the gather use only batches validated at the current pose. A batch encountered for the first time always receives a full trace.
+When a pose changes, the GPU collects indices of the marked rays for one batch. The compute shader writes the workgroup count as it appends jobs. An indirect dispatch updates that subset of endpoints. The CPU never needs to read the count. A circular batch index tracks which batches have been repaired at the current pose. A batch encountered for the first time always receives a full trace.
 
 This assumes one rigid assembly, known motion bounds and stable material and card indices. A changed topology or motion envelope must rebuild the scene. The light on a static endpoint is free to change because the links encode connectivity rather than stored RGB.
+
+### Reducing flicker during motion
+
+Once the buffer has been initialized, each new pose can use the freshly repaired batch and **any unmarked ray**. To bound bandwidth, split the buffer into fixed groups of up to six batches. Compute the mean radiance of all unmarked links for a texel in the current group. Replace each unmarked slot in the current batch with this mean. A marked slot uses only its freshly repaired value. Even the stable links look up current radiance, so they respond to moving shadows.
+
+If a batch contains m marked slots, its estimate is the sum of those m values plus (4 − m) times the stable mean, all divided by four. With no stable links the second term vanishes. Every batch has total weight one. For a fixed scene, summing over a group gives the stable mean exactly as many slots as there are stable links in that group, preserving the cycle average. The [motion test](validation.md#temporal-variation) measures both temporal variation and agreement with the original cycle.
 
 ## Diffuse feedback
 
@@ -47,7 +53,7 @@ estimate(x)  = mean of samples from x
 Hnew(x)      = (1 − α) Hold(x) + α estimate(x)
 ```
 
-Injection updates the source atlas and seeds the outgoing atlas before the first gather. A gather reads the previous outgoing map, then writes indirect and outgoing values into a separate pair of RGBA16F textures. It rotates through up to four batches, or 16 links per texel per update. Temporal mixing damps noise while additional iterations propagate higher-order bounces. A lighting cut drops the previous indirect term. Motion advances the ray sequence even when geometry invalidates links every frame.
+Injection updates the source atlas and seeds the outgoing atlas before the first gather. A gather reads the previous outgoing map, then writes indirect and outgoing values into a separate pair of RGBA16F textures. The stationary solver rotates through up to four batches, or 16 links per texel per update. Temporal mixing damps noise while additional iterations propagate higher-order bounces. A lighting cut drops the previous indirect term. Motion advances the ray sequence even when geometry invalidates links every frame.
 
 The analytic sun is sampled explicitly using a shadow map. Sky misses and hits on emissive panels enter the diffuse gather once. In the UI, **Direct** includes the sun, visible emitters, highlights and direct reflections. **Indirect** isolates diffuse illumination from this gather. Sky backgrounds remain visible. Because of these conventions, the nonlinear tone curve and bloom, adding two displayed screenshots does not reconstruct the full image.
 

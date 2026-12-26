@@ -19,7 +19,7 @@ struct Frame {
   rotation: vec4f, // cosine and sine of yaw
   sweepLo: vec4f, // conservative volume of moving objects
   sweepHi: vec4f,
-  post: vec4f, // bloom, frame, reflection control, reserved
+  post: vec4f, // bloom, frame, reflection control, reuse stable paths during motion
 }
 
 struct ObjectData {

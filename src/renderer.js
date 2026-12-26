@@ -461,7 +461,7 @@ export class Renderer {
       state.glow,
       this.drawCount,
       Number(state.reflections),
-      0,
+      Number(moved && this.initialized === this.batches),
     ]);
     this.device.queue.writeBuffer(this.uniform, 0, data);
     this.previousSun = [...sun];

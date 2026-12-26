@@ -134,6 +134,45 @@ export async function validateTransport() {
     stats.edgeLeak = Math.max(stats.edgeLeak, leak);
   }
 
+  // Alternating black and emissive walls have constant outgoing light.
+  // An animated box either stays outside the room, or covers part of
+  // the interior with a fixed pose. Motion invalidates each batch as in
+  // the viewer, but the true solution stays constant over the cycle.
+  for (const outside of [true, false]) {
+    const room = walls((sign) => ({
+      albedo: [0, 0, 0],
+      emission: sign > 0 ? [1, 1, 1] : [0, 0, 0],
+    }));
+    const shutter = sceneBuilder();
+    const pivot = [outside ? 4 : 0, 0, 0];
+    shutter.box(pivot, [0.65, 1.4, 0.7], { albedo: [0, 0, 0] }, { faces: 0 });
+    room.objects.push(...shutter.objects);
+    room.motion = { first: 6, count: 1, pivot, translation: [outside ? 2 : 0, 0, 0], angle: 0 };
+    const batches = 6;
+    state.motion = 0;
+    r.setScene(room, { ...profile, batches });
+    advance(batches);
+    async function cycle(move) {
+      const samples = [];
+      for (let i = 0; i < batches; i++) {
+        if (move) state.motion = (i + 1) / batches;
+        advance(1);
+        samples.push((await read()).flat().map((rgb) => rgb[0]));
+      }
+      const mean = samples[0].map((_, k) => samples.reduce((s, row) => s + row[k], 0) / batches);
+      let squared = 0;
+      for (const row of samples) for (let k = 0; k < row.length; k++) squared += (row[k] - mean[k]) ** 2;
+      return { mean, rms: Math.sqrt(squared / (mean.length * batches)) };
+    }
+    const reference = await cycle(false);
+    const moving = await cycle(true);
+    const error = Math.max(...moving.mean.map((v, i) => Math.abs(v - reference.mean[i])));
+    check(error, 0, 0.001, 'cycle mean with a moving assembly');
+    check(moving.rms, 0, outside ? 0.00001 : 0.09, 'motion-induced temporal variation');
+    stats[outside ? 'outside' : 'mixed'] = { rms: moving.rms, error };
+  }
+  state.motion = 0;
+
   // Analytic parallel-panel form factor. Use the actual offset of each
   // sample origin. Compare tile means and count every direction once.
   function corner(x, y) {

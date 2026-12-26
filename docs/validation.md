@@ -54,6 +54,19 @@ The analytic tests cover specific diffuse transport cases. They do not bound err
 
 These counts are scene and sampling dependent. The conservative test deliberately permits false positives, which cost an extra trace. The regression checks that skipping the remaining rays yields the same packed values as a full rebuild.
 
+### Temporal variation
+
+The motion checks in [transport.mjs](../test/transport.mjs) use six batches, alternating emissive and black walls and zero diffuse albedo. This isolates the gather from multi-bounce feedback. A shutter moves outside the enclosure in one test. In the other, a stationary interior shutter is repeatedly flagged for repair, so some paths are marked and others stay valid. Both cases should have fixed lighting. History blending is off.
+
+For each texel, subtract its six-frame mean. The table gives the root mean square of these differences over all six frames and all wall texels. The last column compares the new per-texel means to a stationary reference that visits every direction equally. The single-batch results used [b30c101](https://github.com/jamesyong-42/webgpu-gi/commit/b30c101) with the same test inputs.
+
+| Case | Single batch RMS | Pooled stable links RMS | Maximum cycle mean error |
+| --- | ---: | ---: | ---: |
+| Exterior motion | 0.130174 | 0 | 0.000163 |
+| Mixed visibility | 0.135220 | 0.069735 | 0.000203 |
+
+The viewer also blends history and filters spatially. These numbers isolate sampling noise in two controlled cases. Moving shadows legitimately change the amount of light in the gallery scenes.
+
 ## Measure performance
 
 ```sh
@@ -65,14 +78,14 @@ The hardware option uses the browser's chosen adapter and rejects a reported sof
 
 The benchmark waits for each submission to finish. It records cold frame costs through the first idle point, then changes only the camera, light, or geometry. The motion sequence is repeated with full retracing as a control. Each phase skips two initial frames. It reports median and nearest-rank p95 wall time plus per-pass timestamps where supported. Pass times exclude CPU work and browser presentation. Wall time includes submission and queue completion. The UI stops submitting when idle, so an idle FPS number would be misleading.
 
-Illustrative software run at [60d4d83](https://github.com/jamesyong-42/webgpu-gi/commit/60d4d83) using Chromium on a four-core cloud workspace, Color Study at 320 × 180, Performance profile, 13,248 active texels, 48 cached endpoints per texel and 16 measured frames per phase.
+Illustrative software run using Chromium on a four-core cloud workspace, Color Study at 320 × 180, Performance profile, 13,248 active texels, 48 cached endpoints per texel and 16 measured frames per phase. Both motion phases pool stable samples.
 
 | Phase | Median completed frame | p95 completed frame | Visibility tracing |
 | --- | ---: | ---: | --- |
-| Orbit | 136.5 ms | 192.2 ms | Skipped |
-| Relight | 163.2 ms | 249.3 ms | Skipped |
-| Move sculpture | 191.0 ms | 254.8 ms | Selective repair |
-| Move sculpture, control | 318.1 ms | 426.1 ms | Full batch |
+| Orbit | 111.9 ms | 150.2 ms | Skipped |
+| Relight | 140.9 ms | 174.3 ms | Skipped |
+| Move sculpture | 193.5 ms | 221.7 ms | Selective repair |
+| Move sculpture, control | 321.4 ms | 357.3 ms | Full batch |
 
 See [the complete benchmark output](swiftshader.json) for the per-pass distributions. SwiftShader executes these shaders on the CPU. These results verify which passes run and show the cost on this host. Hardware frame rates have not been measured.
 

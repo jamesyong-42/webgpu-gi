@@ -160,16 +160,39 @@ fn gather(link: u32) -> vec3f {
   return textureSampleLevel(outgoing, linearFilter, uv, 0).rgb * weight;
 }
 
-// Jacobi feedback in linear radiance. Cosine-weighted directions absorb
-// cos(theta)/pi, so the mean estimates incoming irradiance divided by pi.
-@compute @workgroup_size(64)
-fn bounce(@builtin(global_invocation_id) gid: vec3u) {
-  let count = arrayLength(&tiles) * 16u;
-  let i = gid.x;
-  if (i >= count) {
-    return;
+// Only the current batch has repaired paths. Pool the stable directions
+// across a fixed group, giving their mean exactly the number of stable
+// slots in the current batch. Over one cycle each direction contributes
+// once, even when the fraction of moving paths varies from batch to batch.
+fn gatherMoving(i: u32, count: u32) -> vec3f {
+  let current = u32(frame.solve.x);
+  let first = current / 6u * 6u;
+  let end = min(first + 6u, u32(frame.solve.y));
+  var fixedSum = vec3f(0);
+  var fixedCount = 0u;
+  var freshSum = vec3f(0);
+  var freshCount = 0u;
+  for (var batch = first; batch < end; batch++) {
+    let base = (batch * count + i) * 4u;
+    for (var j = 0u; j < 4u; j++) {
+      let link = links[base + j];
+      if ((link & MOVABLE) == 0u) {
+        fixedSum += gather(link);
+        fixedCount++;
+      } else if (batch == current) {
+        freshSum += gather(link);
+        freshCount++;
+      }
+    }
   }
-  let a = address(i);
+  let fixedMean = fixedSum / f32(max(1u, fixedCount));
+  return (freshSum + f32(4u - freshCount) * fixedMean) * .25;
+}
+
+fn gatherActive(i: u32, count: u32) -> vec3f {
+  if (frame.post.w > .5) {
+    return gatherMoving(i, count);
+  }
   let activeCount = u32(frame.solve.z);
   let batches = min(activeCount, 4u);
   var sum = vec3f(0);
@@ -181,8 +204,21 @@ fn bounce(@builtin(global_invocation_id) gid: vec3u) {
       sum += gather(links[base + j]);
     }
   }
+  return sum / (4. * f32(batches));
+}
+
+// Jacobi feedback in linear radiance. Cosine-weighted directions absorb
+// cos(theta)/pi, so the mean estimates incoming irradiance divided by pi.
+@compute @workgroup_size(64)
+fn bounce(@builtin(global_invocation_id) gid: vec3u) {
+  let count = arrayLength(&tiles) * 16u;
+  let i = gid.x;
+  if (i >= count) {
+    return;
+  }
+  let a = address(i);
   let old = textureLoad(indirectMap, a.xy, 0).rgb;
-  let estimate = sum / (4. * f32(batches));
+  let estimate = gatherActive(i, count);
   let light = mix(estimate, old, frame.settings.x);
   let direct = textureLoad(directMap, a.xy, 0).rgb;
   textureStore(indirectOut, a.xy, vec4f(light, 1));
