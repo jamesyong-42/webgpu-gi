@@ -55,6 +55,7 @@ await inBrowser(async (page, url) => {
       texels: b.r.atlas.texels,
       linksPerTexel: b.r.batches * 4,
       shadowSize: b.r.profile.shadow,
+      allocatedShadowSize: [a.r.shadow.texture.width, b.r.shadow.texture.width],
       candidateMemoryBytes: b.r.memoryBytes,
     };
     const draw = async ({ r, state }) => {
@@ -72,6 +73,7 @@ await inBrowser(async (page, url) => {
     }
     output.startup = cold.map((x) => ({
       count: x.length,
+      firstFrameMs: +x[0].toFixed(3),
       frameMs: distribution(x),
       sumMs: +x.reduce((s, n) => s + n, 0).toFixed(2),
     }));
@@ -79,6 +81,8 @@ await inBrowser(async (page, url) => {
       const names = new Set(rows.flatMap((x) => Object.keys(x.passes ?? {})));
       return {
         wallMs: distribution(rows.map((x) => x.elapsed)),
+        // Preserve the order of each pair for independent comparisons.
+        completedFramesMs: rows.map((x) => +x.elapsed.toFixed(3)),
         passMedianMs: Object.fromEntries(
           Array.from(names, (k) => [k, distribution(rows.map((x) => x.passes?.[k] ?? 0)).median])
         ),

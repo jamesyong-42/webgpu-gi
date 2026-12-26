@@ -54,9 +54,18 @@ export async function showBenchmark(renderer, scene, profile, quality, controlle
     }
     $('test-progress').hidden = true;
     $('test-results').hidden = $('save-results').hidden = false;
-    $('test-note').textContent =
-      samples +
-      ' frames per phase. Motion updates affected rays. Full retrace repeats the movement and rebuilds each entire batch.';
+    const reference = result.motionReference.completedFrameMs.median;
+    const ratio = result.motion.completedFrameMs.median / reference;
+    const change = Math.abs(100 * (ratio - 1)).toFixed(1);
+    const comparison =
+      !Number.isFinite(ratio) || change === '0.0'
+        ? 'Both motion tests recorded the same median frame time.'
+        : 'Updating only affected rays made the median frame time ' +
+          change +
+          '% ' +
+          (ratio < 1 ? 'lower' : 'higher') +
+          ' than retracing a full batch.';
+    $('test-note').textContent = comparison + ' ' + samples + ' frames per phase.';
     $('save-results').onclick = () =>
       download(
         new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' }),

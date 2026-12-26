@@ -64,8 +64,11 @@ export async function benchmark(
     texels: renderer.atlas.texels,
     linkedRaysPerTexel: renderer.active * 4,
     shadowSize: profile.shadow,
+    allocatedShadowSize: renderer.shadow?.texture.width,
     memoryBytes: renderer.memoryBytes,
     coldStartMs: distribution(warmup),
+    firstFrameMs: Number(warmup[0].toFixed(3)),
+    totalToIdleMs: Number(warmup.reduce((sum, ms) => sum + ms, 0).toFixed(3)),
   };
   for (const phase of Object.keys(phases)) {
     const elapsed = [],

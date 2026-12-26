@@ -32,6 +32,7 @@ await inBrowser(
     await open();
     await page.locator('#test-results').waitFor({ timeout: 240000 });
     assert.equal(await page.locator('#report tbody tr').count(), 4);
+    assert.match(await page.locator('#test-note').textContent(), /8 frames per phase/);
     const download = page.waitForEvent('download');
     await page.locator('#save-results').click();
     const file = await download;
@@ -40,6 +41,8 @@ await inBrowser(
     assert.equal(result.quality, 'eco');
     assert.equal(result.width, await canvas.evaluate((c) => c.width));
     assert.equal(result.software, true);
+    assert.equal(result.allocatedShadowSize, result.shadowSize);
+    assert(result.totalToIdleMs > result.firstFrameMs && result.firstFrameMs > 0);
     const { scene, screen, shared, total } = result.memoryBytes;
     assert.equal(total, scene + screen + shared);
     assert(
