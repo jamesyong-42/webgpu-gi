@@ -36,16 +36,25 @@ export async function validateReuse() {
       throw Error('Expected a nonempty subset of rays for ' + scene.name);
     while (r.active < r.batches) step(0.44);
     const cached = await download(r.links);
-    // Set a new pose directly before the first solve of a clean scene.
-    r.setScene(scene, profile);
-    while (r.active < r.batches) step(0.44, true);
-    const brute = await download(r.links);
+    // Include both endpoints, a jump, a near-wrap and a return to rest.
+    // Reconstruct each pose independently on a fresh cache for comparison.
+    const snapshots = [[0.44, cached]];
+    for (const pose of [1, 0.98, 0.02, 0]) {
+      step(pose);
+      while (r.active < r.batches) step(pose);
+      snapshots.push([pose, await download(r.links)]);
+    }
     let different = 0,
       unchanged = 0,
       moving = 0,
       changed = 0;
+    for (const [pose, repairedLinks] of snapshots) {
+      r.setScene(scene, profile);
+      while (r.active < r.batches) step(pose, true);
+      const brute = await download(r.links);
+      for (let i = 0; i < brute.length; i++) if (repairedLinks[i] !== brute[i]) different++;
+    }
     for (let i = 0; i < cached.length; i++) {
-      if (cached[i] !== brute[i]) different++;
       if (before[i] & 0x8000) moving++;
       else if (before[i] === cached[i]) unchanged++;
       if (before[i] !== cached[i]) changed++;
@@ -62,7 +71,14 @@ export async function validateReuse() {
           ', changed ' +
           changed
       );
-    report[scene.id] = { links: cached.length, unchanged, moving, changed, different };
+    report[scene.id] = {
+      poses: snapshots.length,
+      links: cached.length,
+      unchanged,
+      moving,
+      changed,
+      different,
+    };
   }
   r.destroy();
   return report;

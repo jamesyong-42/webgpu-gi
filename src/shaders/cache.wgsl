@@ -30,7 +30,39 @@ const COORDS = 0x7fff7fffu;
 
 fn touchesSweep(origin: vec3f, ray: vec3f, t: f32) -> bool {
   let hitBox = interval(origin, reciprocal(ray), frame.sweepLo.xyz, frame.sweepHi.xyz);
-  return hitBox.y >= max(0., hitBox.x) && hitBox.x <= t;
+  let lo = max(0., hitBox.x);
+  let hi = min(t, hitBox.y);
+  if (lo > hi) {
+    return false;
+  }
+  let radius = frame.sweepLo.w;
+  let p = origin - frame.pivot.xyz;
+  if (radius < 0.) {
+    // Closest approach to the rotation axis inside the clipped interval.
+    let b = dot(p.xz, ray.xz);
+    let u = clamp(-b / max(dot(ray.xz, ray.xz), 1e-20), lo, hi);
+    let d = p.xz + ray.xz * u;
+    return dot(d, d) <= sq(radius);
+  }
+  if (radius > 0.) {
+    // Minimum distance between the ray segment and the line traced by
+    // the sphere center. Their midpoint comes from the padded box.
+    let v = frame.sweepHi.xyz + frame.sweepLo.xyz - 2. * frame.pivot.xyz;
+    let a = dot(ray, ray);
+    let b = dot(ray, v);
+    let c = dot(v, v);
+    let d = dot(ray, p);
+    let e = dot(v, p);
+    let det = a * c - b * b;
+    if (det <= 1e-5 * c) {
+      return true;
+    }
+    let s = clamp((a * e - b * d) / det, 0., 1.);
+    let u = clamp((b * s - d) / a, lo, hi);
+    let diff = p + u * ray - clamp((e + b * u) / c, 0., 1.) * v;
+    return dot(diff, diff) <= sq(radius);
+  }
+  return true;
 }
 
 fn endpoint(origin: vec3f, ray: vec3f) -> u32 {
@@ -86,6 +118,11 @@ fn buildLinks(@builtin(global_invocation_id) gid: vec3u) {
     return;
   }
   let a = address(i);
+  // Ideal conductors never reflect a diffuse component. Their cards keep
+  // the zero-initialized links and any emission still enters through inject.
+  if (objects[a.id].light.w == 1.) {
+    return;
+  }
   let s = surfaceAt(objects[a.id], a.face, a.uv);
   let seed = rotationAt(a);
   let batch = u32(frame.solve.x);

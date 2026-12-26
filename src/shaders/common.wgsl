@@ -17,7 +17,7 @@ struct Frame {
   pivot: vec4f, // initial pivot, first moving primitive
   moved: vec4f, // new pivot, one past last moving primitive
   rotation: vec4f, // cosine and sine of yaw
-  sweepLo: vec4f, // conservative volume of moving objects
+  sweepLo: vec4f, // xyz bounds, w signed radius for capsule (+) or cylinder (-)
   sweepHi: vec4f,
   post: vec4f, // bloom, frame, reflection control, reuse stable paths during motion
   priorEye: vec4f, // w is zero on a cut

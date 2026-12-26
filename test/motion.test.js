@@ -65,3 +65,48 @@ for (const scene of scenes) {
     }
   });
 }
+
+test('choose a tight sweep only when its shape and motion apply', () => {
+  const [atrium, cornell, nocturne] = scenes;
+  assert(sweptBounds(atrium)[3] < 0);
+  assert(sweptBounds(cornell)[3] > 0);
+  assert(sweptBounds(nocturne)[3] > 0);
+  assert.equal(sweptBounds({ ...atrium, motion: { ...atrium.motion, translation: [1, 0, 0] } })[3], 0);
+  const { objects, sphere } = sceneBuilder();
+  const pivot = [1, 2, 0];
+  const motion = { first: 0, count: 1, pivot, translation: [2, 1, -1], angle: 0 };
+  sphere(pivot, [1, 1, 0.8], { albedo: [1, 1, 1] });
+  assert.equal(sweptBounds({ objects, motion })[3], 0);
+  const shifted = { ...nocturne.motion, pivot: [1, 2, 0] };
+  assert.equal(sweptBounds({ ...nocturne, motion: shifted })[3], 0);
+});
+
+test('conservative radial sweeps contain the entire object through the motion', () => {
+  for (const scene of scenes) {
+    const { first, count, pivot, translation } = scene.motion;
+    const box = sweptBounds(scene);
+    for (let i = 0; i <= 100; i++) {
+      const { objects } = motionAt(scene, i / 100);
+      const radius = box[3];
+      if (radius > 0) {
+        const center = objects[first].center;
+        assert(
+          Math.hypot(...center.map((v, k) => v - pivot[k] - (translation[k] * i) / 100)) +
+            objects[first].half[0] <
+            radius
+        );
+        continue;
+      }
+      for (const o of objects.slice(first, first + count))
+        for (const x of [-1, 1])
+          for (const y of [-1, 1])
+            for (const z of [-1, 1]) {
+              const p = [x, y, z].map(
+                (_, k) =>
+                  o.center[k] + o.axes.reduce((v, axis, j) => v + axis[k] * o.half[j] * [x, y, z][j], 0)
+              );
+              assert(Math.hypot(p[0] - pivot[0], p[2] - pivot[2]) < -radius);
+            }
+    }
+  }
+});

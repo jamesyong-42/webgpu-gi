@@ -1,5 +1,5 @@
 import { add, basis, mul, rad, sub, transform } from './math.js';
-import { leafWord } from './geometry.js';
+import { ELLIPSOID, leafWord } from './geometry.js';
 
 // Rigid motion keeps a stable mapping from surface points to card texels.
 // The original mesh stays on the GPU. Apply the same transform to the
@@ -55,6 +55,18 @@ export function sweptBounds(scene) {
   const assembly = scene.objects.slice(first, first + count);
   const lo = pivot.map((_, axis) => Math.min(...assembly.map((o) => o.lo[axis])));
   const hi = pivot.map((_, axis) => Math.max(...assembly.map((o) => o.hi[axis])));
+  // A second bound inside the box limits unnecessary retracing. A positive
+  // radius denotes a sphere swept along a segment. A negative radius denotes
+  // the cylinder swept around a fixed vertical axis. Zero keeps the box.
+  let shape = 0;
+  const sphere = assembly[0];
+  if (
+    count === 1 &&
+    sphere.kind === ELLIPSOID &&
+    sphere.half.every((r) => r === sphere.half[0]) &&
+    sphere.center.every((v, k) => v === pivot[k])
+  )
+    shape = sphere.half[0] + 0.004;
   if (angle) {
     const radius = Math.max(
       ...assembly.map((o) =>
@@ -63,6 +75,8 @@ export function sweptBounds(scene) {
         )
       )
     );
+    if (translation[0] === 0 && translation[2] === 0) shape = -(radius + 0.004);
+    else shape = 0;
     for (const axis of [0, 2]) {
       lo[axis] = pivot[axis] - radius;
       hi[axis] = pivot[axis] + radius;
@@ -72,5 +86,5 @@ export function sweptBounds(scene) {
     lo[i] += Math.min(0, translation[i]) - 0.003;
     hi[i] += Math.max(0, translation[i]) + 0.003;
   }
-  return [...lo, 0, ...hi, 0];
+  return [...lo, shape, ...hi, 0];
 }
