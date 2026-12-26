@@ -73,7 +73,17 @@ The [CPU comparison](validation.md#reflections) separates the benefit of integra
 
 [Split Radiance Cascades, Freeman, Sannikov and Pitt-Francis, 2026 preprint](https://arxiv.org/abs/2607.20384) uses sparse world-space probes and hit distance to assign contributions to intervals. [Bálint et al., Forget Superresolution, Sample Adaptively, SIGGRAPH 2026](https://balint.io/fssa/) train an adaptive sampling and reconstruction pipeline. These are interesting options for open worlds or sparse screen tracing. Here the geometry fits in surface charts, each diffuse query is inspectable, and the demo can run offline without learned weights.
 
-The [Lumen comparison](lumen.md) explains the limits of this analogy. These measurements concern the supplied scenes and WebGPU implementation. The papers and production renderers use different scenes, hardware, representations and objectives.
+### When a wall comes into view
+
+What happens to a patch of wall while the camera cannot see it? [Hong et al., SIGGRAPH 2026](https://research.nvidia.com/labs/rtr/publication/hong2026multilayer/) store path samples at multiple depths. Depth ranges and a set of active domains let the renderer retain useful samples behind an occluder. Solstice already keeps the diffuse lighting of that wall in its surface atlas. The camera needs only the correct surface coordinates to retrieve it. A view-dependent highlight can still change. The [display pass](../src/shaders/post.wgsl) checks each history tap against the projected surface plane, rejects stale color and shortens history on reflective objects. The [moving camera test](validation.md#camera-motion-and-disocclusion) counts trails in newly revealed pixels.
+
+Spatial reuse has a related problem. A nearby point can see a different set of lights. [Junkins et al., HPG 2026](https://research.nvidia.com/labs/rtr/publication/junkins2026compatibility/) rank candidate neighbors using position and normal compatibility. [Hedstrom et al., Eurographics 2026](https://research.nvidia.com/labs/rtr/publication/hedstrom2026stochastic/) use stochastic pairwise multiple importance sampling to draw from a large set of useful candidates. Both methods operate on reservoirs of weighted path samples. Solstice stores packed hit coordinates and a few flags per direction. It cannot recover the required path weights from those coordinates. The [reflection filter](../src/shaders/gloss.wgsl) instead combines already shaded samples using depth, normal, object identity and reflected distance. That reconstruction can blur a narrow highlight.
+
+### Learned light transport
+
+[Xu et al., SIGGRAPH 2026](https://research.nvidia.com/labs/rtr/publication/xu2026generalizable/) use a transformer to encode scene points and attention over nearby features to answer light queries. They train on 13,900 procedural interiors. A comparison in this gallery would need to include encoding time after scene changes, weight storage and inference for every shaded point. For three small scenes we can afford to store explicit connections and validate their energy directly against [independent paths](validation.md#independent-path-tracing).
+
+The [Lumen comparison](lumen.md) describes the production renderer. The measurements here concern the supplied scenes and WebGPU implementation. The papers and production renderers use different scenes, hardware, representations and objectives.
 
 ## Avoid redundant bounding boxes
 
