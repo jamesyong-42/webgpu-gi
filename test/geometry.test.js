@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { basis, cross, dot, sub, transform } from '../src/math.js';
-import { buildAtlas, buildBvh, buildMesh, packObjects } from '../src/geometry.js';
+import { BOX, buildAtlas, buildBvh, buildMesh, packObjects } from '../src/geometry.js';
 import { scenes } from '../src/scenes.js';
 
 test('basis is orthonormal and right handed', () => {
@@ -35,7 +35,8 @@ for (const { name, objects } of scenes) {
     const words = new Uint32Array(data.buffer);
     const ids = new Set();
     nodes.forEach(({ lo, hi, id, escape }, i) => {
-      assert.equal(words[8 * i + 3], id);
+      const encoded = words[8 * i + 3];
+      assert.equal(encoded === 0xffffffff ? encoded : encoded & 0x7fffffff, id);
       assert.equal(words[8 * i + 7], escape);
       assert(escape > i && escape <= nodes.length);
       if (id === 0xffffffff) {
@@ -47,6 +48,8 @@ for (const { name, objects } of scenes) {
           assert.equal(hi[axis], Math.max(l.hi[axis], r.hi[axis]));
         }
       } else {
+        const aligned = objects[id].kind === BOX && objects[id].axes.every((axis, k) => axis[k] === 1);
+        assert.equal(Boolean(encoded & 0x80000000), aligned);
         assert.equal(escape, i + 1);
         assert.deepEqual(lo, objects[id].lo);
         assert.deepEqual(hi, objects[id].hi);

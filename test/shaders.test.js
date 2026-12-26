@@ -25,7 +25,10 @@ const entries = [
 
 for (const to of ['hlsl', 'msl']) {
   test('Naga translates every entry point to ' + to.toUpperCase(), () => {
-    const { code, reflection } = translate({ from: 'wgsl', to, source });
+    // Naga defaults to MSL 1.0. The Metal reverse_bits intrinsic used by
+    // the temporal sampling sequence is available starting in MSL 1.2.
+    const writeOptions = to === 'msl' ? { langVersion: [1, 2] } : undefined;
+    const { code, reflection } = translate({ from: 'wgsl', to, source, writeOptions });
     const outputs = reflection.entryPoints;
     assert.deepEqual(Object.keys(outputs).sort(), entries);
     for (const name of entries) {

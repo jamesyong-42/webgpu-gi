@@ -1,0 +1,153 @@
+// Offline generator. Optimize the relative rotations of entire R2 paths
+// for a binomial reconstruction filter, independent of any gallery scene.
+import { writeFile } from 'node:fs/promises';
+
+const side = 32,
+  resolution = 256,
+  size = side * side,
+  area = resolution ** 2;
+const ax = 0.754877666,
+  ay = 0.569840296;
+let state = 0xc0f1767b;
+function random() {
+  state ^= state << 13;
+  state ^= state >>> 17;
+  state ^= state << 5;
+  return (state >>> 0) / 4294967296;
+}
+const cell = (x, y) => (x & (resolution - 1)) + resolution * (y & (resolution - 1));
+
+// For a uniform plane orientation and threshold, two unit vectors are
+// separated with probability proportional to their chord distance. Average
+// over the common radial shift. Common azimuth cancels by symmetry.
+function makeCorrelation() {
+  const data = new Float64Array(area);
+  const intervals = resolution * 2;
+  for (let x = 0; x <= resolution / 2; x++) {
+    const c = Math.cos((2 * Math.PI * x) / resolution);
+    for (let y = 0; y <= resolution / 2; y++) {
+      let total = 0;
+      for (let i = 0; i < intervals; i++) {
+        const v = (i + 0.5) / intervals,
+          w = (v + y / resolution) % 1;
+        const cosine = c * Math.sqrt(v * w) + Math.sqrt((1 - v) * (1 - w));
+        total -= Math.sqrt(Math.max(0, 2 - 2 * cosine)) / intervals;
+      }
+      data[cell(x, y)] = data[cell(-x, y)] = data[cell(x, -y)] = data[cell(-x, -y)] = total;
+    }
+  }
+  const mean = data.reduce((a, b) => a + b) / area;
+  return data.map((v) => v - mean);
+}
+
+// Average over all pairs in a window. For fixed lag k, the difference of
+// two points of the additive sequence is always k*(ax,ay) modulo one.
+function makeCost() {
+  const windows = new Map([
+    [4, 2],
+    [8, 1],
+    [16, 2],
+    [24, 1],
+    [48, 2],
+    [96, 2],
+    [160, 1],
+  ]);
+  const cov = makeCorrelation();
+  const cost = new Float64Array(area),
+    sum = new Float64Array(cov),
+    window = new Float64Array(cov);
+  for (let lag = 1; lag < Math.max(...windows.keys()); lag++) {
+    const ux = ((lag * ax) % 1) * resolution,
+      uy = ((lag * ay) % 1) * resolution;
+    const ix = ux | 0,
+      iy = uy | 0,
+      tx = ux - ix,
+      ty = uy - iy;
+    for (let y = 0; y < resolution; y++) {
+      for (let x = 0; x < resolution; x++) {
+        const a = x + ix,
+          b = y + iy;
+        const pair =
+          (1 - ty) * ((1 - tx) * cov[cell(a, b)] + tx * cov[cell(a + 1, b)]) +
+          ty * ((1 - tx) * cov[cell(a, b + 1)] + tx * cov[cell(a + 1, b + 1)]);
+        sum[cell(x, y)] += pair;
+        sum[cell(-x, -y)] += pair;
+      }
+    }
+    const importance = windows.get(lag + 1);
+    for (let i = 0; i < area; i++) window[i] += sum[i];
+    if (importance) for (let i = 0; i < area; i++) cost[i] += (importance * window[i]) / window[0];
+  }
+  return cost.map((v) => v / cost[0]);
+}
+
+function optimize() {
+  const cost = makeCost();
+  const tile = new Uint16Array(size);
+  const step = resolution / side;
+  for (let i = 0; i < size; i++) {
+    tile[i] = cell(
+      Math.floor(((i % side) + random()) * step),
+      Math.floor((((i / side) | 0) + random()) * step)
+    );
+    const j = Math.floor(random() * (i + 1));
+    const swap = tile[j];
+    tile[j] = tile[i];
+    tile[i] = swap;
+  }
+  const taps = [1, 4, 6, 4, 1],
+    neighbors = new Uint16Array(size * 24),
+    kernel = new Float64Array(24);
+  for (let i = 0; i < size; i++) {
+    let j = 0;
+    for (let y = -2; y <= 2; y++)
+      for (let x = -2; x <= 2; x++) {
+        if (!x && !y) continue;
+        const u = (i + x) & (side - 1),
+          v = (((i / side) | 0) + y) & (side - 1);
+        neighbors[i * 24 + j] = v * side + u;
+        kernel[j++] = (taps[x + 2] * taps[y + 2]) / 36;
+      }
+  }
+  function delta(i, other) {
+    const a = tile[i],
+      b = tile[other];
+    let change = 0;
+    for (let j = 0; j < 24; j++) {
+      const index = neighbors[i * 24 + j];
+      if (index === other) continue; // symmetric mutual term is unchanged
+      const c = tile[index];
+      change +=
+        kernel[j] * (cost[cell(b - c, (b >> 8) - (c >> 8))] - cost[cell(a - c, (a >> 8) - (c >> 8))]);
+    }
+    return change;
+  }
+  const budget = 900 * size;
+  for (let k = 0; k < budget; k++) {
+    const i = (random() * size) | 0,
+      j = (random() * size) | 0;
+    if (i === j) continue;
+    const change = delta(i, j) + delta(j, i);
+    const temperature = 0.07 * Math.exp((-6 * k) / budget);
+    if (change < 0 || (k < budget * 0.9 && random() < Math.exp(-change / temperature))) {
+      const swap = tile[j];
+      tile[j] = tile[i];
+      tile[i] = swap;
+    }
+  }
+  return tile;
+}
+const tile = optimize();
+const bytes = Buffer.from(Array.from(tile, (x) => [x & 255, x >>> 8]).flat());
+const data = bytes
+  .toString('base64')
+  .match(/.{1,92}/g)
+  .map((row) => "  '" + row + "'")
+  .join(' +\n');
+const output = `// Generated by node tools/sample-mask.mjs. Two 8-bit rotation axes per texel.
+const data =
+${data};
+
+export const sampleMask = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+`;
+await writeFile(new URL('../src/sample-mask.js', import.meta.url), output);

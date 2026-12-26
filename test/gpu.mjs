@@ -5,6 +5,7 @@ import { inBrowser } from './browser.mjs';
 import { validateTransport } from './transport.mjs';
 import { validateReuse } from './reuse.mjs';
 import { validateReprojection } from './reprojection.mjs';
+import { validateSampling } from './sampling.mjs';
 
 function measure(bytes) {
   const { data, width, height } = PNG.sync.read(bytes);
@@ -16,6 +17,7 @@ function measure(bytes) {
 await inBrowser(
   async (page, url) => {
     await page.goto(url + 'src/math.js');
+    console.log('Temporal integration', await page.evaluate(validateSampling));
     const stats = await page.evaluate(validateTransport);
     console.log('Analytic irradiance checks', stats);
     console.log('Visibility repair versus full retrace', await page.evaluate(validateReuse));

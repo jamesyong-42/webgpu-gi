@@ -110,6 +110,14 @@ function bounds(objects, indices) {
   return { lo, hi };
 }
 
+// For an unrotated box the BVH interval is already the exact intersection.
+// Preserve the object identity in the low bits. Internal nodes use all ones.
+export function leafWord(id, object) {
+  const identity =
+    object.kind === BOX && object.axes.every((axis, k) => axis.every((v, j) => v === Number(j === k)));
+  return identity ? (id | 0x80000000) >>> 0 : id;
+}
+
 // Surface-area heuristic. Store nodes in traversal order with a forward skip
 // for a missed subtree so a shader invocation never needs a private stack.
 export function buildBvh(objects) {
@@ -160,7 +168,7 @@ export function buildBvh(objects) {
   nodes.forEach(({ lo, hi, id, escape }, i) => {
     data.set(lo, 8 * i);
     data.set(hi, 8 * i + 4);
-    words[8 * i + 3] = id;
+    words[8 * i + 3] = id === 0xffffffff ? id : leafWord(id, objects[id]);
     words[8 * i + 7] = escape;
   });
   return { nodes, data };

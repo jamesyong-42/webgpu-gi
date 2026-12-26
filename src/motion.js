@@ -1,4 +1,5 @@
 import { add, basis, mul, rad, sub, transform } from './math.js';
+import { leafWord } from './geometry.js';
 
 // Rigid motion keeps a stable mapping from surface points to card texels.
 // The original mesh stays on the GPU. Apply the same transform to the
@@ -26,6 +27,7 @@ export function motionAt(scene, progress) {
 // refits all bounds in O(n), preserving the threaded traversal indices.
 export function refit(tree, objects) {
   const { nodes, data } = tree;
+  const words = new Uint32Array(data.buffer);
   for (let i = nodes.length - 1; i >= 0; i--) {
     const { id } = nodes[i];
     if (id === 0xffffffff) {
@@ -37,6 +39,7 @@ export function refit(tree, objects) {
       }
     } else {
       data.set(objects[id].lo, i * 8);
+      words[i * 8 + 3] = leafWord(id, objects[id]);
       data.set(objects[id].hi, i * 8 + 4);
     }
   }

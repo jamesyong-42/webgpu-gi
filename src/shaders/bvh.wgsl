@@ -65,7 +65,13 @@ fn trace(origin: vec3f, ray: vec3f) -> Hit {
       i = node.escape;
       continue;
     }
-    if (node.id != NONE) {
+    if (node.id != NONE && (node.id & 0x80000000u) != 0u) {
+      // A box aligned to the world axes fills its leaf. The slab test
+      // above already found the entry and checked it against hit.t.
+      if (t.x > EPS * .2) {
+        hit = Hit(node.id & 0x7fffffffu, t.x);
+      }
+    } else if (node.id != NONE) {
       let d = intersect(objects[node.id], origin, ray);
       if (d < hit.t) {
         hit = Hit(node.id, d);

@@ -61,7 +61,7 @@ fn atmosphere(c: vec3f, p: vec2f, ray: vec3f) -> vec3f {
   let depth = textureLoad(depthMap, vec2i(p), 0);
   let dist = .035 / max(.0001, depth) / dot(ray, frame.forward.xyz);
   let lengthRay = min(18., dist);
-  let start = hash(u32(p.x) + u32(p.y) * 907u + u32(frame.post.y) * 97979u);
+  let start = temporalZ(vec2u(p), u32(frame.post.y), 0x835bc135u);
   let count = 12u;
   var vis = 0.;
   for (var k = 0u; k < count; k++) {

@@ -60,6 +60,19 @@ fn endpoint(origin: vec3f, ray: vec3f) -> u32 {
   return flag | pack2x16unorm(at.xy * .5 / atlas);
 }
 
+// The filter-adapted mask stores two 2D shifts per word. A common random
+// offset per card and 32x32 block preserves the optimized local differences
+// while avoiding an exactly repeating pattern over large walls.
+@group(0) @binding(24) var<storage, read> rotations: array<u32>;
+
+fn rotationAt(a: Address) -> vec2f {
+  let uv = a.xy & vec2u(31u);
+  let packed = rotations[uv.y * 16u + (uv.x >> 1u)] >> (16u * (uv.x & 1u));
+  let shift = vec2f(vec2u(packed, packed >> 8u) & vec2u(255u)) * (1. / 256.);
+  let block = (a.xy.x >> 5u) + 1024u * (a.xy.y >> 5u) + (6u * a.id + a.face) * 0x9e3779b9u;
+  return fract(shift + vec2f(hash(block ^ 0x72ac0d4fu), hash(block ^ 0x949097b1u)));
+}
+
 fn makeLink(s: Surface, seed: vec2f, sampleIndex: u32) -> u32 {
   // A per-texel Cranley-Patterson rotation of a progressive R2 sequence.
   let u = fract(seed + vec2f(.754877666, .569840296) * f32(sampleIndex));
@@ -74,7 +87,7 @@ fn buildLinks(@builtin(global_invocation_id) gid: vec3u) {
   }
   let a = address(i);
   let s = surfaceAt(objects[a.id], a.face, a.uv);
-  let seed = vec2f(hash(i), hash(i ^ 0x949097b1u));
+  let seed = rotationAt(a);
   let batch = u32(frame.solve.x);
   let base = (batch * arrayLength(&tiles) * 16u + i) * 4u;
   for (var j = 0u; j < 4u; j++) {
@@ -120,7 +133,7 @@ fn repair(@builtin(global_invocation_id) gid: vec3u) {
   let i = index >> 2u;
   let a = address(i);
   let s = surfaceAt(objects[a.id], a.face, a.uv);
-  let seed = vec2f(hash(i), hash(i ^ 0x949097b1u));
+  let seed = rotationAt(a);
   let batch = u32(frame.solve.x);
   let link = makeLink(s, seed, batch * 4u + (index & 3u));
   links[batch * arrayLength(&jobs.ray) + index] = link | MOVABLE;

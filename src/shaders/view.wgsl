@@ -108,7 +108,7 @@ fn diffuseLighting(
   o: ObjectData,
   id: u32,
   p: vec3f,
-  n: vec3f,
+  sunCosine: f32,
   color: vec3f,
   mode: u32,
   contact: f32,
@@ -116,7 +116,7 @@ fn diffuseLighting(
   var incoming = vec3f(0);
   var emit = vec3f(0);
   if (mode != 2u) {
-    incoming = frame.sunlight.rgb * sunVisibility(p, n);
+    incoming = frame.sunlight.rgb * sunCosine;
     emit = o.light.rgb * frame.sky.w;
   }
   if (mode != 0u) {
@@ -134,12 +134,12 @@ fn reflection(p: vec3f, ray: vec3f, mode: u32) -> vec3f {
   let o = objects[h.id];
   let n = hitNormal(o, q);
   let color = baseColor(o, q, n);
-  return diffuseLighting(o, h.id, q, n, color, mode, 1.);
+  return diffuseLighting(o, h.id, q, sunVisibility(q, n), color, mode, 1.);
 }
 
 // GGX with Schlick Fresnel and correlated Smith visibility. Sunlight is
 // pre-divided by pi, which cancels the pi in the normal distribution.
-fn highlight(v: vec3f, n: vec3f, p: vec3f, rough: f32, f0: vec3f) -> vec3f {
+fn highlight(v: vec3f, n: vec3f, sunCosine: f32, rough: f32, f0: vec3f) -> vec3f {
   let l = frame.sun.xyz;
   let nl = dot(n, l);
   if (nl <= 0.) {
@@ -153,7 +153,7 @@ fn highlight(v: vec3f, n: vec3f, p: vec3f, rough: f32, f0: vec3f) -> vec3f {
   let d = a2 / sq(sq(nh) * (a2 - 1.) + 1.);
   let vis = .5 / (nl * sqrt(nv * nv * (1. - a2) + a2) + nv * sqrt(nl * nl * (1. - a2) + a2));
   let f = f0 + (1. - f0) * pow(1. - min(1., vh), 5.);
-  return min(vec3f(12), frame.sunlight.rgb * f * d * vis * sunVisibility(p, n));
+  return min(vec3f(12), frame.sunlight.rgb * f * d * vis * sunCosine);
 }
 
 // Reverse-Z G-buffer. The object index fits exactly in the alpha channel
@@ -171,24 +171,37 @@ fn cameraDir(pixel: vec2f) -> vec3f {
   return frame.forward.xyz + xy.x * frame.right.xyz + xy.y * frame.up.xyz;
 }
 
+// Ten taps with an eight-frame shift cycle. Advancing 33/80 of a turn
+// visits every one of the 80 azimuth strata exactly once over that cycle.
+// A golden angle would lie close to 3/8, duplicating temporal offsets.
+const DISK_TURN = TAU * (33. / 80.);
+const DISK_STEP = mat2x2f(cos(DISK_TURN), sin(DISK_TURN), -sin(DISK_TURN), cos(DISK_TURN));
+
 // Short-range occlusion restores contact detail below a cache texel.
 // It is a display correction to diffuse light only, never a feedback term.
 fn contactVisibility(pixel: vec2f, delta: vec3f, n: vec3f, z: f32) -> f32 {
   let radius = .26;
   let span = clamp(radius * .5 * frame.screen.y * frame.eye.w / z, 2., 52.);
-  let rotation = TAU * hash(u32(pixel.x) + u32(pixel.y) * 1901u + u32(frame.post.y) * 2999u);
+  let rotation = TAU * temporalZ(vec2u(pixel), u32(frame.post.y), 0x74a9b41du);
+  var direction = vec2f(cos(rotation), sin(rotation));
   var blocked = 0.;
   for (var i = 0u; i < 10u; i++) {
-    let angle = rotation + 2.399963 * f32(i);
     let r = 1. + span * sq((f32(i) + .5) * .1);
-    let q = vec2i(pixel + vec2f(cos(angle), sin(angle)) * r);
+    let at = pixel + direction * r;
+    direction = DISK_STEP * direction;
+    if (any(at < vec2f(0)) || any(at >= frame.screen.xy)) {
+      continue;
+    }
+    let q = vec2i(at);
     let depth = textureLoad(depthMap, q, 0);
     if (depth == 0.) {
       continue;
     }
     let d = cameraDir(vec2f(q) + .5) * (.035 / depth) - delta;
-    let dist = max(.0001, length(d));
-    let cosine = max(0., dot(d, n) / dist - .045);
+    let squared = max(1.e-8, dot(d, d));
+    let inv = inverseSqrt(squared);
+    let dist = squared * inv;
+    let cosine = max(0., dot(d, n) * inv - .045);
     blocked += cosine * max(0., 1. - dist / radius);
   }
   return max(.24, 1. - .19 * blocked);
@@ -208,8 +221,12 @@ fn shade(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   var n = normalize(surface.xyz);
   let delta = ray * (.035 / depth);
   let p = frame.eye.xyz + delta;
-  let contact = contactVisibility(pos.xy, delta, n, .035 / depth);
-  let v = normalize(frame.eye.xyz - p);
+  let mode = viewMode(pos.x / frame.screen.x);
+  var contact = 1.;
+  if (mode != 0u && o.light.w < 1. && any(o.diffuse.rgb > vec3f(0))) {
+    contact = contactVisibility(pos.xy, delta, n, .035 / depth);
+  }
+  let v = -normalize(ray);
   if (o.radius.w == 6. && n.y > .99) {
     // Shallow ripples. Only perturb the reflection, not visibility links.
     let q = p.xz;
@@ -218,14 +235,17 @@ fn shade(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let small = albedoNoise(q * vec2f(4., 38.)) - .5;
     n = normalize(n + vec3f(.006 * sin(phase + q.x * 17.), 0, .014 * wave + .021 * small));
   }
-  let mode = viewMode(pos.x / frame.screen.x);
   let color = baseColor(o, p, n);
   let metal = o.light.w;
   let rough = o.diffuse.w;
-  var c = diffuseLighting(o, id, p, n, color, mode, contact);
+  var sunCosine = 0.;
+  if (mode != 2u) {
+    sunCosine = sunVisibility(p, n);
+  }
+  var c = diffuseLighting(o, id, p, sunCosine, color, mode, contact);
   let f0 = mix(vec3f(.04), color, metal);
-  if (mode != 2u && rough > .13) {
-    c += highlight(v, n, p, rough, f0);
+  if (sunCosine > 0. && rough > .13) {
+    c += highlight(v, n, sunCosine, rough, f0);
   }
   if (frame.post.z > .5 && rough < .45 && mode != 2u) {
     let fresnel = f0 + (1. - f0) * pow(1. - clamp(dot(n, v), 0., 1.), 5.);

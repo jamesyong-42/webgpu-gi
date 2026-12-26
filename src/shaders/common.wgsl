@@ -89,6 +89,27 @@ fn hash(value: u32) -> f32 {
   return f32((b >> 22u) ^ b) * (1. / 4294967296.);
 }
 
+// Z++ (Ahmed, Pharr and Huang, 2026), temporal interlacing variant.
+// Interleave the pixel coordinates into a Morton index, then shuffle it
+// with a prefix-preserving permutation in reversed bit order. Each aligned
+// 2x2 block visits all four strata of a 1D van der Corput sequence.
+fn temporalZ(pixel: vec2u, step: u32, seed: u32) -> f32 {
+  var p = (pixel | (pixel << vec2u(8))) & vec2u(0x00ff00ffu);
+  p = (p | (p << vec2u(4))) & vec2u(0x0f0f0f0fu);
+  p = (p | (p << vec2u(2))) & vec2u(0x33333333u);
+  p = (p | (p << vec2u(1))) & vec2u(0x55555555u);
+  var bits = reverseBits(p.x | (p.y << 1u));
+  bits ^= bits * 0x3d20adeau;
+  bits += seed;
+  bits *= (seed >> 16u) | 1u;
+  bits ^= bits * 0x05526c56u;
+  bits ^= bits * 0x53a22864u;
+  // Equations 5 and 3. Apply the time index after the spatial shuffle.
+  let interlaced = step ^ ((step & 0xaaaaaaaau) << 1u);
+  let code = bits ^ reverseBits(interlaced);
+  return (f32(code >> 9u) + .5) * (1. / 8388608.);
+}
+
 fn axes(o: ObjectData) -> mat3x3f {
   return mat3x3f(o.x.xyz, o.y.xyz, o.z.xyz);
 }
@@ -181,7 +202,7 @@ fn shadowAt(p: vec3f) -> f32 {
 
 fn sunVisibility(p: vec3f, n: vec3f) -> f32 {
   let c = dot(n, frame.sun.xyz);
-  if (c <= 0.) {
+  if (c <= 0. || all(frame.sunlight.rgb == vec3f(0))) {
     return 0.;
   }
   let offset = frame.sunX.w * sqrt(max(0., 1. - c * c));

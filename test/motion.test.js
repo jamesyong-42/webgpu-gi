@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildBvh } from '../src/geometry.js';
+import { buildBvh, sceneBuilder } from '../src/geometry.js';
 import { motionAt, refit, sweptBounds } from '../src/motion.js';
 import { scenes } from '../src/scenes.js';
 import { sub } from '../src/math.js';
@@ -16,7 +16,7 @@ for (const scene of scenes) {
     for (const [i, node] of tree.nodes.entries()) {
       const a = i * 8;
       const words = new Uint32Array(updated.buffer);
-      assert.equal(words[a + 3], node.id);
+      assert.equal(words[a + 3], new Uint32Array(initial.buffer)[a + 3]);
       assert.equal(words[a + 7], node.escape);
       if (node.id === 0xffffffff) {
         const l = a + 8,
@@ -35,6 +35,22 @@ for (const scene of scenes) {
     assert.deepEqual(refit(tree, motionAt(scene, 0).objects), initial);
   });
 }
+
+test('rotating a box disables the exact slab fast path until it returns to rest', () => {
+  const { objects, box } = sceneBuilder();
+  box([0, 0, 0], [1, 2, 3], { albedo: [1, 1, 1] });
+  const tree = buildBvh(objects);
+  const scene = {
+    objects,
+    motion: { first: 0, count: 1, pivot: [0, 0, 0], translation: [1, 0, 0], angle: 45 },
+  };
+  const words = new Uint32Array(tree.data.buffer);
+  assert.equal(words[3], 0x80000000);
+  refit(tree, motionAt(scene, 1).objects);
+  assert.equal(words[3], 0);
+  refit(tree, objects);
+  assert.equal(words[3], 0x80000000);
+});
 
 for (const scene of scenes) {
   test(scene.name + ' conservative motion volume contains all sampled poses', () => {

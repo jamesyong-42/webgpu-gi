@@ -2,6 +2,7 @@ import { clamp, cross, dot, mul, orbit, rad, sub, unit, up } from './math.js';
 import { motionAt, refit, sweptBounds } from './motion.js';
 import { buildAtlas, buildBvh, buildMesh, packObjects } from './geometry.js';
 import { shaderSource } from './resources.js';
+import { sampleMask } from './sample-mask.js';
 
 export const profiles = {
   eco: { density: 5, batches: 12, shadow: 1024, pixels: 760_000, haze: false },
@@ -167,6 +168,7 @@ export class Renderer {
       size: 24 * 16,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
+    this.rotations = buffer(device, sampleMask, GPUBufferUsage.STORAGE);
     this.comparison = device.createSampler({
       compare: 'less-equal',
       magFilter: 'linear',
@@ -213,6 +215,7 @@ export class Renderer {
     this.lastView = null;
     this.previousCamera = null;
     this.previousSun = null;
+    this.sunActive = false;
     this.motion = 0;
     this.firstBatch = 0;
     this.initialized = 0;
@@ -261,7 +264,7 @@ export class Renderer {
     const sun = { 6: shadow, 7: this.comparison };
     this.sunGroup = this.group('sun', { 0: this.uniform });
     this.meshGroup = this.group('mesh', { 0: this.uniform });
-    const paths = { ...geo, 4: tiles[4], 5: links, 11: radiance[0] };
+    const paths = { ...geo, 4: tiles[4], 5: links, 11: radiance[0], 24: this.rotations };
     this.linkGroup = this.group('buildLinks', paths);
     this.collectGroup = this.group('collect', {
       0: this.uniform,
@@ -310,6 +313,7 @@ export class Renderer {
     this.image = make(size, hdr);
     this.normals = make(size, hdr);
     this.depths = [make(size, depth), make(size, depth)];
+    this.rasterIndex = 0;
     this.history = make(size, this.format, GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC);
     this.glow = [make(small, hdr), make(small, hdr)];
     this.lastView = null;
@@ -349,6 +353,7 @@ export class Renderer {
     clearResources(this.world);
     this.timer?.destroy();
     this.uniform.destroy();
+    this.rotations.destroy();
     this.context.unconfigure();
     this.device.destroy();
   }
@@ -395,7 +400,8 @@ export class Renderer {
     const changed = dirty || displayChanged || cameraChanged;
     const sources = [sky, emission, ...intensity, ...skyColor];
     const drift = this.previousSun ? Math.hypot(...sub(sun, this.previousSun)) : Infinity;
-    const refreshShadow = moved || drift > 0;
+    const sunActive = intensity.some((c) => c !== 0);
+    const refreshShadow = sunActive && (!this.sunActive || moved || drift > 0);
     const poseChange = Math.abs(old - motion);
     const wrapped = this.scene.motion?.angle && poseChange > 0.93;
     const warm =
@@ -430,7 +436,11 @@ export class Renderer {
       dot(look, previous.look) > 0.99 &&
       Math.hypot(...sub(eye, previous.eye)) < camera.radius * 0.15 &&
       Math.abs(camera.fov - previous.fov) < 3;
-    const shift = mul(jitter[(tracking ? this.drawCount : samples) % 8], 1 / 16);
+    const sample = (tracking ? this.drawCount : samples) % jitter.length;
+    const shift = mul(jitter[sample], 1 / 16);
+    // A lighting-only edit restarts the same subpixel sample. Its depth,
+    // object IDs and normals are still valid at exactly that projection.
+    const raster = moved || cameraChanged || !previous || previous.sample !== sample;
     const { center, radius } = this.scene.bounds;
     const prior = dirty && !warm ? 0 : 1;
     const coarse = this.age < 6 || this.active < this.batches;
@@ -487,12 +497,13 @@ export class Renderer {
     ]);
     this.device.queue.writeBuffer(this.uniform, 0, data);
     this.previousSun = [...sun];
+    this.sunActive = sunActive;
     this.prevSources = sources;
     this.lastLight = lightKey;
     this.lastView = viewKey;
     this.lastDisplay = displayKey;
-    this.previousCamera = computeOnly ? null : { projection, eye, look, fov: camera.fov };
-    return { dirty, solve, build, refreshShadow };
+    this.previousCamera = computeOnly ? null : { projection, eye, look, sample, fov: camera.fov };
+    return { dirty, solve, build, refreshShadow, raster };
   }
   draw(state, options = {}) {
     const work = this.updateUniforms(state, options);
@@ -549,20 +560,23 @@ export class Renderer {
     if (work.solve) {
       const pair = this.pairs[this.index];
       compute('bounce', pair.bounce);
-      compute('filterCards', pair.filterCards);
       this.index = 1 - this.index;
       this.age++;
       this.steps++;
+      if (!options.computeOnly || this.settled) compute('filterCards', pair.filterCards);
     }
     if (!options.computeOnly) {
-      const view = this.views[this.drawCount % 2];
-      const pass = encoder.beginRenderPass({
-        ...stamp('geometry'),
-        colorAttachments: [colorAttachment(this.normals.view)],
-        depthStencilAttachment: { ...depthAttachment(view.depth), depthClearValue: 0 },
-      });
-      drawMesh(pass, 'mesh', this.meshGroup);
-      pass.end();
+      if (work.raster) this.rasterIndex = 1 - this.rasterIndex;
+      const view = this.views[this.rasterIndex];
+      if (work.raster) {
+        const pass = encoder.beginRenderPass({
+          ...stamp('geometry'),
+          colorAttachments: [colorAttachment(this.normals.view)],
+          depthStencilAttachment: { ...depthAttachment(view.depth), depthClearValue: 0 },
+        });
+        drawMesh(pass, 'mesh', this.meshGroup);
+        pass.end();
+      }
       const fullscreen = (name, target) => {
         const screen = encoder.beginRenderPass({
           ...stamp(name),
