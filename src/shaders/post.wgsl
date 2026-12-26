@@ -2,6 +2,7 @@
 @group(0) @binding(17) var previous: texture_2d<f32>;
 @group(0) @binding(18) var depthMap: texture_depth_2d;
 @group(0) @binding(19) var glow: texture_2d<f32>;
+@group(0) @binding(23) var priorDepth: texture_depth_2d;
 
 @vertex
 fn fullscreen(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -86,6 +87,76 @@ fn tonemap(x: vec3f) -> vec3f {
     );
 }
 
+// Project the visible world point into the last camera. Color lives on the
+// pixel grid, while depth was sampled at the previous frame's jitter offset.
+// Reject each tap independently at disocclusions or at the comparison split.
+fn reproject(p: vec2f, color: vec3f, exposure: f32) -> vec3f {
+  let coord = vec2i(p);
+  let depth = textureLoad(depthMap, coord, 0);
+  if (depth == 0.) {
+    return color;
+  }
+  let world = frame.eye.xyz + cameraDir(p) * (.035 / depth);
+  let delta = world - frame.priorEye.xyz;
+  let z = dot(frame.priorForward.xyz, delta);
+  if (z <= .035) {
+    return color;
+  }
+  let projection =
+    vec2f(
+      dot(frame.priorRight.xyz, delta) / frame.priorForward.w,
+      -dot(frame.priorUp.xyz, delta),
+    ) * (frame.priorEye.w / z);
+  let grid = (.5 + projection * .5) * frame.screen.xy - frame.screen.zw - .5;
+  let base = vec2i(floor(grid));
+  let frac = fract(grid);
+  let surface = textureLoad(normals, coord, 0);
+  let jitter = vec2f(frame.priorRight.w, frame.priorUp.w);
+  var sum = vec3f(0);
+  var weight = 0.;
+  for (var i = 0; i < 4; i++) {
+    let offset = vec2i(i & 1, i >> 1);
+    let q = base + offset;
+    if (any(q < vec2i(0)) || any(q >= vec2i(frame.screen.xy))) {
+      continue;
+    }
+    if (viewMode((f32(q.x) + .5) / frame.screen.x) != viewMode(p.x / frame.screen.x)) {
+      continue;
+    }
+    let dz = textureLoad(priorDepth, q, 0);
+    if (dz == 0. || abs(dz * z - .035) > .035 * .08) {
+      continue;
+    }
+    let uv = (vec2f(q) + .5 + jitter) / frame.screen.xy;
+    let xy = (2. * uv - 1.) * vec2f(frame.priorForward.w, -1.) / frame.priorEye.w;
+    let ray = frame.priorForward.xyz + xy.x * frame.priorRight.xyz + xy.y * frame.priorUp.xyz;
+    let displacement = ray * (.035 / dz) - delta;
+    if (abs(dot(surface.xyz, displacement)) > max(.002, .001 * z)) {
+      continue;
+    }
+    let w = select(1. - frac, frac, offset == vec2i(1));
+    sum += textureLoad(previous, q, 0).rgb * (w.x * w.y);
+    weight += w.x * w.y;
+  }
+  if (weight < .01) {
+    return color;
+  }
+  // Limit stale highlights to the current cross neighborhood. Use a shorter
+  // history on polished surfaces because reflections move with the view.
+  var lo = color;
+  var hi = color;
+  for (var i = 0; i < 4; i++) {
+    let q = coord + array<vec2i, 4>(vec2i(1, 0), vec2i(0, 1), vec2i(-1, 0), vec2i(0, -1))[i];
+    let value =
+      tonemap(textureLoad(image, clamp(q, vec2i(0), vec2i(frame.screen.xy) - 1), 0).rgb * exposure);
+    lo = min(lo, value);
+    hi = max(hi, value);
+  }
+  let old = clamp(pow(sum / weight, vec3f(2.2)), lo - .025, hi + .025);
+  let confidence = select(.72, .25, objects[u32(surface.w)].diffuse.w < .45);
+  return mix(color, old, weight * confidence);
+}
+
 @fragment
 fn present(@builtin(position) p: vec4f) -> @location(0) vec4f {
   let uv = p.xy / frame.screen.xy;
@@ -96,9 +167,11 @@ fn present(@builtin(position) p: vec4f) -> @location(0) vec4f {
   if (frame.post.x > 0.) {
     c += frame.post.x * textureSampleLevel(glow, linearFilter, uv, 0).rgb;
   }
-  c *= frame.display.x * (1. - .44 * dot(uv - .5, uv - .5));
-  var color = tonemap(c);
-  if (frame.display.w > 0.) {
+  let exposure = frame.display.x * (1. - .44 * dot(uv - .5, uv - .5));
+  var color = tonemap(c * exposure);
+  if (frame.priorEye.w > 0.) {
+    color = reproject(p.xy, color, exposure);
+  } else if (frame.display.w > 0.) {
     let old = textureLoad(previous, vec2i(p.xy), 0).rgb;
     color = mix(color, pow(old, vec3f(2.2)), frame.display.w);
   }

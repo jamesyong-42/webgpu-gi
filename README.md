@@ -56,7 +56,7 @@ Use query parameters to open a specific view, for example [Color Study with the 
 2. Trace cosine-weighted rays through a threaded bounding volume hierarchy in a WebGPU compute pass. Each connection fits in four bytes. A GPU work queue selects paths for retracing when objects move.
 3. Iterate diffuse light transport in two alternating HDR atlases. Keep the world-space result independent of both camera and exposure.
 4. Rasterize visible surfaces into a reverse-Z depth buffer and normal/object buffer. Shade each visible pixel once, including GGX highlights, a traced reflection on polished materials and short-range contact occlusion.
-5. Integrate sunlight through haze, filter bloom and accumulate subpixel samples. Stop submitting GPU work when the image has settled.
+5. Integrate sunlight through haze, filter bloom and accumulate subpixel samples. When the camera moves, reuse the last image where depth agrees. Stop submitting GPU work when the image has settled.
 
 See [the implementation notes](docs/renderer.md), [validation and performance](docs/validation.md), [Lumen research](docs/lumen.md) and [other GI research](docs/gi.md).
 

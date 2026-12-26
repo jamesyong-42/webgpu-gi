@@ -4,7 +4,8 @@ The central decision is to store **visibility separately from lighting**. Rotati
 
 | Change | Camera samples | Shadow and source atlas | Visibility links | Diffuse estimate |
 | --- | --- | --- | --- | --- |
-| Orbit, zoom, resize or exposure | Reset | Keep | Keep | Keep |
+| Small orbit or zoom after settling | Reproject visible surfaces | Keep | Keep | Keep |
+| Camera cut, resize or exposure | Reset | Keep | Keep | Keep |
 | Light direction or emission | Reset | Update sources, refresh shadows for direction changes | Keep | Update with shorter history or cold start |
 | Sculpture pose | Reset | Rebuild | Repair affected paths | Update after a BVH refit |
 | Scene or quality | Reset | Rebuild | Retrace | Cold start |
@@ -63,7 +64,9 @@ The unfiltered estimate drives subsequent bounces. A 3 × 3 binomial filter smoo
 
 [view.wgsl](../src/shaders/view.wgsl) reconstructs world position from reverse-Z depth, decodes the object and normal, and evaluates material detail. The raster and ray passes agree on the base material. Procedural grain, tile seams and water ripples are display details. Specular materials use single-ray reflections and Fresnel weighting. Roughness controls reflection strength and the GGX sun highlight. This is an approximation to a full rough-specular integral.
 
-[post.wgsl](../src/shaders/post.wgsl) samples the shadow map along each view ray for single scattering when enabled, extracts above-white energy for quarter-resolution bloom and applies a filmic curve. Eight stratified subpixel positions and a stationary screen history reduce aliasing. Changes clear screen history, so motion trades stability for responsiveness.
+[post.wgsl](../src/shaders/post.wgsl) samples the shadow map along each view ray for single scattering when enabled, extracts above-white energy for quarter-resolution bloom and applies a filmic curve. Eight stratified subpixel positions and a stationary screen history reduce aliasing.
+
+During small camera moves in a settled scene, reproject each visible world position into the last camera. The depth attachments alternate every frame, keeping the last depth buffer available without an extra copy. Reconstruct each of the four candidate taps with the previous jitter. Reject taps outside the image, across the comparison divider, too far from the expected depth, or off the current surface plane. Clip the remaining history to a local color range and reduce its weight on polished surfaces. A camera cut, geometry edit, light change, resize or display adjustment clears history. Depth tests can still miss changes between nearly coplanar surfaces.
 
 | Profile | Target texels per world unit | Maximum links per texel | Shadow map | Maximum display pixels |
 | --- | ---: | ---: | ---: | ---: |

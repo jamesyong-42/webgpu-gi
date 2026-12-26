@@ -1,4 +1,4 @@
-import { clamp, cross, mul, orbit, rad, sub, unit, up } from './math.js';
+import { clamp, cross, dot, mul, orbit, rad, sub, unit, up } from './math.js';
 import { motionAt, refit, sweptBounds } from './motion.js';
 import { buildAtlas, buildBvh, buildMesh, packObjects } from './geometry.js';
 import { resource } from './resources.js';
@@ -171,7 +171,7 @@ export class Renderer {
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
     });
     this.uniform = device.createBuffer({
-      size: 20 * 16,
+      size: 24 * 16,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     this.comparison = device.createSampler({
@@ -218,6 +218,7 @@ export class Renderer {
     this.index = 0;
     this.lastLight = null;
     this.lastView = null;
+    this.previousCamera = null;
     this.previousSun = null;
     this.motion = 0;
     this.firstBatch = 0;
@@ -315,21 +316,29 @@ export class Renderer {
     const small = size.map((x) => Math.ceil(x / 4));
     this.image = make(size, hdr);
     this.normals = make(size, hdr);
-    this.depth = make(size, depth);
+    this.depths = [make(size, depth), make(size, depth)];
     this.history = make(size, this.format, GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC);
     this.glow = [make(small, hdr), make(small, hdr)];
     this.lastView = null;
+    this.previousCamera = null;
     this.bindScreen();
   }
   bindScreen() {
-    const { linear, uniform, image, glow, history, depth, shadow, comparison } = this;
-    this.final = {
-      shade: this.group('shade', { ...this.shadeBindings, 18: depth, 20: this.normals }),
+    const { linear, uniform, image, glow, history, shadow, comparison } = this;
+    const bloom = {
       bright: this.group('bright', { 0: uniform, 8: linear, 16: image }),
       blurX: this.group('blurX', { 8: linear, 19: glow[0] }),
       blurY: this.group('blurY', { 8: linear, 19: glow[1] }),
+    };
+    // Alternate depth attachments so the last visible surfaces are available
+    // for history rejection without copying a depth texture every frame.
+    this.views = this.depths.map((depth, i) => ({
+      ...bloom,
+      depth,
+      shade: this.group('shade', { ...this.shadeBindings, 18: depth, 20: this.normals }),
       present: this.group('present', {
         0: uniform,
+        1: this.objectBuffer,
         6: shadow,
         7: comparison,
         8: linear,
@@ -337,8 +346,10 @@ export class Renderer {
         17: history,
         18: depth,
         19: glow[0],
+        20: this.normals,
+        23: this.depths[1 - i],
       }),
-    };
+    }));
   }
   destroy() {
     clearResources(this.screen);
@@ -356,7 +367,10 @@ export class Renderer {
   get idle() {
     return this.settled && this.viewSamples >= 12;
   }
-  updateUniforms(state, { forceSolve = false, replace = false } = {}) {
+  updateUniforms(
+    state,
+    { forceSolve = false, replace = false, computeOnly = false, reproject = true } = {}
+  ) {
     const { camera, lighting, motion = 0 } = state;
     const old = this.motion,
       moved = old !== motion;
@@ -367,18 +381,14 @@ export class Renderer {
       this.transform = current.uniform;
       this.motion = motion;
       // Walk a ring of batches so successive poses see different directions.
-      // Only batches checked for this pose may enter the next gather.
+      // Only repaired or provably stable paths may enter the next gather.
       this.firstBatch = (this.firstBatch + this.active) % this.batches;
       this.active = 0;
     }
     const { sun, emission, sky, intensity, skyColor } = lighting;
     const lightKey = [...sun, ...skyColor, ...intensity, sky, emission].join(',');
-    const viewKey = [
-      ...camera.target,
-      camera.yaw,
-      camera.pitch,
-      camera.radius,
-      camera.fov,
+    const viewKey = [...camera.target, camera.yaw, camera.pitch, camera.radius, camera.fov].join(',');
+    const displayKey = [
       state.mode,
       state.split,
       state.exposure,
@@ -387,7 +397,9 @@ export class Renderer {
       state.reflections,
     ].join(',');
     const dirty = moved || lightKey !== this.lastLight;
-    const changed = dirty || this.lastView !== viewKey;
+    const cameraChanged = this.lastView !== viewKey;
+    const displayChanged = this.lastDisplay !== displayKey;
+    const changed = dirty || displayChanged || cameraChanged;
     const sources = [sky, emission, ...intensity, ...skyColor];
     const drift = this.previousSun ? Math.hypot(...sub(sun, this.previousSun)) : Infinity;
     const refreshShadow = moved || drift > 0;
@@ -414,22 +426,37 @@ export class Renderer {
     const sunY = unit(cross(sun, sunX));
     const { width, height } = this.canvas;
     const samples = this.viewSamples;
-    const shift = mul(jitter[samples % 8], 1 / 16);
+    const previous = this.previousCamera;
+    const tracking =
+      cameraChanged &&
+      previous &&
+      !computeOnly &&
+      !dirty &&
+      !displayChanged &&
+      this.settled &&
+      dot(look, previous.look) > 0.99 &&
+      Math.hypot(...sub(eye, previous.eye)) < camera.radius * 0.15 &&
+      Math.abs(camera.fov - previous.fov) < 3;
+    const shift = mul(jitter[(tracking ? this.drawCount : samples) % 8], 1 / 16);
     const { center, radius } = this.scene.bounds;
     const prior = dirty && !warm ? 0 : 1;
     const coarse = this.age < 6 || this.active < this.batches;
     const fresh =
       replace || !prior ? 1 : moved ? 0.34 : warm ? 0.55 : coarse ? 0.5 : 1 / clamp(this.age - 4, 2, 16);
     const viewHistory = samples === 0 ? 0 : Math.min(samples / (samples + 1), coarse ? 0.62 : 0.875);
-    const data = new Float32Array([
+    const projection = [
       ...eye,
       1 / Math.tan(rad(camera.fov / 2)),
       ...look,
       width / height,
       ...right,
-      0,
+      shift[0],
       ...cross(right, look),
-      0,
+      shift[1],
+    ];
+    this.reprojected = Boolean(tracking && reproject);
+    const data = new Float32Array([
+      ...projection,
       ...sun,
       radius,
       ...sunX,
@@ -463,12 +490,15 @@ export class Renderer {
       this.drawCount,
       Number(state.reflections),
       Number(moved && this.initialized === this.batches),
+      ...(this.reprojected ? previous.projection : new Float32Array(16)),
     ]);
     this.device.queue.writeBuffer(this.uniform, 0, data);
     this.previousSun = [...sun];
     this.prevSources = sources;
     this.lastLight = lightKey;
     this.lastView = viewKey;
+    this.lastDisplay = displayKey;
+    this.previousCamera = computeOnly ? null : { projection, eye, look, fov: camera.fov };
     return { dirty, solve, build, refreshShadow };
   }
   draw(state, options = {}) {
@@ -532,10 +562,11 @@ export class Renderer {
       this.steps++;
     }
     if (!options.computeOnly) {
+      const view = this.views[this.drawCount % 2];
       const pass = encoder.beginRenderPass({
         ...stamp('geometry'),
         colorAttachments: [colorAttachment(this.normals.view)],
-        depthStencilAttachment: { ...depthAttachment(this.depth), depthClearValue: 0 },
+        depthStencilAttachment: { ...depthAttachment(view.depth), depthClearValue: 0 },
       });
       drawMesh(pass, 'mesh', this.meshGroup);
       pass.end();
@@ -545,7 +576,7 @@ export class Renderer {
           colorAttachments: [colorAttachment(target)],
         });
         screen.setPipeline(this.pipelines[name]);
-        screen.setBindGroup(0, this.final[name]);
+        screen.setBindGroup(0, view[name]);
         screen.draw(3);
         screen.end();
       };

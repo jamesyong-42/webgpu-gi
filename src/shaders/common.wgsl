@@ -20,6 +20,10 @@ struct Frame {
   sweepLo: vec4f, // conservative volume of moving objects
   sweepHi: vec4f,
   post: vec4f, // bloom, frame, reflection control, reuse stable paths during motion
+  priorEye: vec4f, // w is zero on a cut
+  priorForward: vec4f,
+  priorRight: vec4f, // w stores previous jitter X
+  priorUp: vec4f, // w stores previous jitter Y
 }
 
 struct ObjectData {

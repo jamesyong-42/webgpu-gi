@@ -81,6 +81,12 @@ For each texel, subtract its six-frame mean. The table gives the root mean squar
 
 The viewer also blends history and filters spatially. These numbers isolate sampling noise in two controlled cases. Moving shadows legitimately change the amount of light in the gallery scenes.
 
+### Camera motion and disocclusion
+
+[reprojection.mjs](../test/reprojection.mjs) pans a 192 × 108 camera past a green post in front of alternating red and black stripes. It repeats the same eight camera positions with and without reprojection. A stationary eight-sample frame at the final position provides the reference for the wall. On SwiftShader the red channel RMS error fell from 55.98 to 28.87 on an 8-bit scale. This measures reconstruction of thin edges in one synthetic image.
+
+The single-sample sequence identifies newly exposed pixels where the green channel dropped from above 190 to below 5. Across 1,964 such pixels, the largest green value after reprojection was zero. A separate check requires history rejection after camera cuts, mode and exposure changes, a light cut and resizing.
+
 ## Measure performance
 
 ```sh
@@ -92,7 +98,7 @@ The hardware option uses the browser's chosen adapter and rejects a reported sof
 
 The benchmark waits for each submission to finish. It records cold frame costs through the first idle point, then changes only the camera, light, or geometry. The motion sequence is repeated with full retracing as a control. Each phase skips two initial frames. It reports median and nearest-rank p95 wall time plus per-pass timestamps where supported. Pass times exclude CPU work and browser presentation. Wall time includes submission and queue completion. The UI stops submitting when idle, so an idle FPS number would be misleading.
 
-Illustrative software run using Chromium on a four-core cloud workspace, Color Study at 320 × 180, Performance profile, 13,248 active texels, 48 cached endpoints per texel and 16 measured frames per phase. Both motion phases pool stable samples.
+Illustrative software run at [45cc585](https://github.com/jamesyong-42/webgpu-gi/commit/45cc585) using Chromium on a four-core cloud workspace, Color Study at 320 × 180, Performance profile, 13,248 active texels, 48 cached endpoints per texel and 16 measured frames per phase. Both motion phases pool stable samples. This measurement precedes camera reprojection.
 
 | Phase | Median completed frame | p95 completed frame | Visibility tracing |
 | --- | ---: | ---: | --- |
