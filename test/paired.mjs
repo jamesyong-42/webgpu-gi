@@ -37,7 +37,7 @@ await inBrowser(async (page, url) => {
         throw Error('Requested hardware but detected fallback adapter');
       r.setScene(scene, profiles[quality]);
       r.resize(width, height);
-      runs.push({ r, state: initialState(scene), lightAt });
+      runs.push({ r, state: initialState(scene), lightAt, exposure: scene.exposure });
     }
     const [a, b] = runs;
     if (
@@ -84,19 +84,28 @@ await inBrowser(async (page, url) => {
         ),
       };
     };
-    for (const phase of ['camera', 'relight', 'motion']) {
+    for (const phase of ['camera', 'exposure', 'divider', 'relight', 'motion']) {
       const logs = [[], []];
       for (let i = 0; i < samples + 4; i++) {
         for (const j of [i % 2, 1 - (i % 2)]) {
           const run = runs[j],
             s = run.state;
+          const fraction = (i + 1) / (samples + 4);
           if (phase === 'camera') s.camera.yaw += 0.1;
-          if (phase === 'relight')
+          if (phase === 'exposure') s.exposure = run.exposure + 0.25 * fraction;
+          if (phase === 'divider') {
+            s.mode = 3;
+            s.split = 0.2 + 0.6 * fraction;
+          }
+          if (phase === 'relight') {
+            s.mode = 1;
+            s.exposure = run.exposure;
             s.lighting = run.lightAt({
               ...s.lighting,
               angle: s.lighting.angle + 0.4,
               emission: id === 'nocturne' ? s.lighting.emission + 0.01 : 1,
             });
+          }
           if (phase === 'motion') s.motion = (i + 1) / (samples + 6);
           const result = await draw(run);
           if (i >= 4) logs[j].push(result);

@@ -191,6 +191,22 @@ function clearResources(list) {
   for (const item of list.splice(0)) item.destroy();
 }
 
+// The tone curve, bloom strength and haze are applied after HDR shading.
+// For a divider edit the only new shading lies between its two positions.
+// Gloss can spread that change four pixels horizontally and needs another
+// four pixels of raw samples to reconstruct the edges of the changed strip.
+function shadeColumns(width, state, previous, reusable, glossy) {
+  if (!reusable || previous.mode !== state.mode || previous.reflections !== state.reflections)
+    return { left: 0, right: width, start: 0, end: width };
+  if (state.mode !== 3 || previous.split === state.split) return null;
+  const radius = glossy && state.reflections ? 4 : 0;
+  const low = Math.floor(width * Math.min(state.split, previous.split));
+  const high = Math.ceil(width * Math.max(state.split, previous.split));
+  const start = Math.max(0, low - radius);
+  const end = Math.min(width, high + radius);
+  return { left: Math.max(0, start - radius), right: Math.min(width, end + radius), start, end };
+}
+
 export class Renderer {
   constructor(canvas, device, pipelines, format) {
     this.device = device;
@@ -377,7 +393,12 @@ export class Renderer {
     };
     const size = [width, height];
     const small = size.map((x) => Math.ceil(x / 4));
-    this.image = make(size, hdr, GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.STORAGE_BINDING);
+    const copy = GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST;
+    this.image = make(
+      size,
+      hdr,
+      GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.STORAGE_BINDING | copy
+    );
     this.screenJobs = this.device.createBuffer({
       size: queueBytes,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
@@ -415,7 +436,10 @@ export class Renderer {
         this.device,
         [width, height],
         hdr,
-        GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING
+        GPUTextureUsage.TEXTURE_BINDING |
+          GPUTextureUsage.STORAGE_BINDING |
+          GPUTextureUsage.COPY_SRC |
+          GPUTextureUsage.COPY_DST
       );
     const bloom = {
       bright: this.group('bright', { 0: uniform, 8: linear, 16: image }),
@@ -597,6 +621,9 @@ export class Renderer {
     // A lighting-only edit restarts the same subpixel sample. Its depth,
     // object IDs and normals are still valid at exactly that projection.
     const raster = moved || cameraChanged || !previous || previous.sample !== sample;
+    const reusable = !solve && !raster && previous.phase === phase;
+    const columns = shadeColumns(width, state, previous, reusable, this.hasGloss);
+    const bloom = state.glow > 0 && (columns !== null || !(previous.glow > 0));
     const { center, radius } = this.scene.bounds;
     const prior = dirty && !warm ? 0 : 1;
     const coarse = this.age < 6 || this.active < this.batches;
@@ -642,7 +669,9 @@ export class Renderer {
       prior,
       this.firstBatch,
       this.profile.haze ? state.haze : 0,
-      ...this.transform,
+      ...this.transform.slice(0, 10),
+      columns?.start ?? 0,
+      columns?.end ?? 0,
       ...this.sweep,
       state.glow,
       phase,
@@ -657,8 +686,21 @@ export class Renderer {
     this.lastLight = lightKey;
     this.lastView = viewKey;
     this.lastDisplay = displayKey;
-    this.previousCamera = computeOnly ? null : { projection, eye, look, sample, fov: camera.fov };
-    return { dirty, solve, build, refreshShadow, raster };
+    this.previousCamera = computeOnly
+      ? null
+      : {
+          projection,
+          eye,
+          look,
+          sample,
+          phase,
+          fov: camera.fov,
+          mode: state.mode,
+          split: state.split,
+          reflections: state.reflections,
+          glow: state.glow,
+        };
+    return { dirty, solve, build, refreshShadow, raster, columns, bloom };
   }
   draw(state, options = {}) {
     const work = this.updateUniforms(state, options);
@@ -741,11 +783,16 @@ export class Renderer {
         drawMesh(pass, 'mesh', this.meshGroup);
         pass.end();
       }
-      const fullscreen = (name, target) => {
+      const fullscreen = (name, target, columns = null) => {
+        const partial = columns && (columns.left !== 0 || columns.right !== this.canvas.width);
+        const color = colorAttachment(target);
+        if (partial) color.loadOp = 'load';
         const screen = encoder.beginRenderPass({
           ...stamp(name),
-          colorAttachments: [colorAttachment(target)],
+          colorAttachments: [color],
         });
+        if (partial)
+          screen.setScissorRect(columns.left, 0, columns.right - columns.left, this.canvas.height);
         screen.setPipeline(this.pipelines[name]);
         screen.setBindGroup(0, view[name]);
         screen.draw(3);
@@ -753,18 +800,40 @@ export class Renderer {
       };
       // Shading appends only visible reflective pixels. The indirect
       // dispatch avoids a second geometry pass and never reads back to JS.
-      const reflect = state.reflections && state.mode !== 2;
-      if (reflect) {
-        encoder.clearBuffer(this.screenJobs, 0, 4);
-        encoder.clearBuffer(this.screenDispatch, 0, 4);
+      if (work.columns) {
+        const reflect = state.reflections && state.mode !== 2;
+        if (reflect) {
+          encoder.clearBuffer(this.screenJobs, 0, 4);
+          encoder.clearBuffer(this.screenDispatch, 0, 4);
+        }
+        const { left, right, start, end } = work.columns;
+        // The horizontal filter leaves the scratch columns outside
+        // [start, end) untouched. Save and restore their resolved HDR
+        // values there while the image temporarily holds unfiltered rays.
+        const border = (from, to) => {
+          const copy = (x, width) => {
+            if (!width) return;
+            const origin = [x, 0];
+            encoder.copyTextureToTexture(
+              { texture: from.texture, origin },
+              { texture: to.texture, origin },
+              [width, this.canvas.height]
+            );
+          };
+          copy(left, start - left);
+          copy(end, right - end);
+        };
+        const halo = left < start || right > end;
+        if (halo) border(this.image, this.glossImage);
+        fullscreen('shade', this.image.view, work.columns);
+        if (reflect && this.hasGloss) {
+          compute('sampleGloss', view.sampleGloss);
+          compute('filterGlossX', view.filterGlossX);
+          compute('resolveGloss', view.resolveGloss);
+        } else if (reflect) compute('polished', view.polished);
+        if (halo) border(this.glossImage, this.image);
       }
-      fullscreen('shade', this.image.view);
-      if (reflect && this.hasGloss) {
-        compute('sampleGloss', view.sampleGloss);
-        compute('filterGlossX', view.filterGlossX);
-        compute('resolveGloss', view.resolveGloss);
-      } else if (reflect) compute('polished', view.polished);
-      if (state.glow > 0) {
+      if (work.bloom) {
         fullscreen('bright', this.glow[0].view);
         fullscreen('blurX', this.glow[1].view);
         fullscreen('blurY', this.glow[0].view);

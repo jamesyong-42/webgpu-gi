@@ -16,7 +16,7 @@ struct Frame {
   settings: vec4f, // history contribution, previous valid, first valid batch, haze
   pivot: vec4f, // initial pivot, first moving primitive
   moved: vec4f, // new pivot, one past last moving primitive
-  rotation: vec4f, // cosine and sine of yaw
+  rotation: vec4f, // cosine and sine of yaw, first and past-last columns to resolve
   sweepLo: vec4f, // xyz bounds, w signed radius for capsule (+) or cylinder (-)
   sweepHi: vec4f, // xyz bounds, w number of light proposals
   post: vec4f, // bloom, view sample phase, reflection control, reuse stable paths during motion

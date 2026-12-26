@@ -120,6 +120,10 @@ fn filteredGloss(pixel: vec2i, surface: vec4f, depth: f32, axis: vec2i) -> vec4f
 
 // The queue owns these HDR pixels until resolveGloss replaces them. Read
 // raw samples from the HDR target, then write the intermediate to scratch.
+fn inResolveStrip(x: i32) -> bool {
+  return x >= i32(frame.rotation.z) && x < i32(frame.rotation.w);
+}
+
 @compute @workgroup_size(64)
 fn filterGlossX(@builtin(global_invocation_id) gid: vec3u, @builtin(num_workgroups) groups: vec3u) {
   let index = gid.x + gid.y * groups.x * 64u;
@@ -127,6 +131,9 @@ fn filterGlossX(@builtin(global_invocation_id) gid: vec3u, @builtin(num_workgrou
     return;
   }
   let pixel = jobPixel(index);
+  if (!inResolveStrip(pixel.x)) {
+    return;
+  }
   let surface = textureLoad(normals, pixel, 0);
   if (objects[u32(surface.w)].diffuse.w < .18) {
     return;
@@ -142,6 +149,9 @@ fn resolveGloss(@builtin(global_invocation_id) gid: vec3u, @builtin(num_workgrou
     return;
   }
   let pixel = jobPixel(index);
+  if (!inResolveStrip(pixel.x)) {
+    return;
+  }
   let pos = vec4f(vec2f(pixel) + .5, 0., 1.);
   let surface = textureLoad(normals, pixel, 0);
   let depth = textureLoad(depthMap, pixel, 0);
