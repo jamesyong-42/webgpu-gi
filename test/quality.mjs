@@ -8,6 +8,8 @@ const shader = await readFile(new URL('./reference.wgsl', import.meta.url), 'utf
 const reference = process.env.REFERENCE ? JSON.parse(await readFile(process.env.REFERENCE, 'utf8')) : {};
 const results = {};
 const baseline = process.env.BASELINE;
+const reverse = process.env.RECOVERY === 'reverse';
+const recovery = process.env.RECOVERY === '1' || reverse;
 const balanced = process.env.QUALITY === 'balanced';
 if (process.env.QUALITY && !balanced)
   throw Error('Choose QUALITY=balanced or omit QUALITY for the reduced study.');
@@ -15,7 +17,7 @@ const suffix = balanced ? '-balanced' : '';
 const sceneIds = process.env.SCENE ? [process.env.SCENE] : ['cornell', 'nocturne', 'atrium'];
 if (baseline && !sceneIds.every((id) => reference[id]))
   throw Error('Set REFERENCE to the current revision’s reference file before measuring BASELINE.');
-const sets = (process.env.BATCHES || (balanced ? '24' : '12,24,40')).split(',').map(Number);
+const sets = (process.env.BATCHES || (balanced || recovery ? '24' : '12,24,40')).split(',').map(Number);
 if (sets.some((x) => !Number.isSafeInteger(x) || x < 1 || x > 256))
   throw Error('BATCHES expects integers from 1 through 256.');
 const samples = 1024;
@@ -30,8 +32,11 @@ async function setup({ shader, density, shadow, samples, rounds, prefix }) {
   // and initial lighting to both implementations, including display metadata.
   const { createRenderer } = await import(prefix + '/src/renderer.js');
   const { shaderSource } = await import('/src/resources.js');
-  const { scenes, initialState } = await import('/src/scenes.js');
-  const r = await createRenderer(document.createElement('canvas'));
+  const { scenes, initialState, lightAt } = await import('/src/scenes.js');
+  const errors = [];
+  const r = await createRenderer(document.createElement('canvas'), {
+    onError: (error) => errors.push(error.message || String(error)),
+  });
   const d = r.device;
   if (shader) {
     const module = d.createShaderModule({ code: (await shaderSource()) + '\n' + shader });
@@ -99,6 +104,7 @@ async function setup({ shader, density, shadow, samples, rounds, prefix }) {
     enc.copyTextureToBuffer({ texture }, { buffer: dest, bytesPerRow }, [width, height]);
     d.queue.submit([enc.finish()]);
     await dest.mapAsync(GPUMapMode.READ);
+    if (errors.length) throw Error(errors[0]);
     const data = new DataView(dest.getMappedRange());
     const values = [];
     for (const [x, y, w, h] of rectangles) {
@@ -218,7 +224,55 @@ async function setup({ shader, density, shadow, samples, rounds, prefix }) {
       displayed: await read(r.shadeBindings[10].texture),
     };
   };
-  globalThis.finishTests = () => r.destroy();
+  // Approach the same measured endpoint by two different edits. We can
+  // compare the last moving frame with the exact same fixed reference.
+  globalThis.recover = async (action) => {
+    const initial = state.lighting;
+    const id = layout.id;
+    state.reflections = false;
+    state.glow = 0;
+    r.resize(16, 16);
+    const pose = (left) => {
+      const offset = action === 'reverse' ? left : -left;
+      if (action === 'motion') state.motion = left * 0.04;
+      else if (id === 'nocturne')
+        state.lighting = { ...initial, emission: initial.emission + offset * 0.05 };
+      else state.lighting = lightAt({ ...initial, angle: initial.angle + offset });
+    };
+    const step = async (visible) => {
+      if (!r.draw(state, { computeOnly: !visible })) throw Error('Unexpected idle during recovery');
+      await d.queue.onSubmittedWorkDone();
+    };
+    pose(12);
+    while (!r.settled) await step(false);
+    for (let left = 11; left > 0; left--) {
+      pose(left);
+      await step(false);
+    }
+    pose(0);
+    if (state.motion !== 0 || JSON.stringify(initial) !== JSON.stringify(state.lighting))
+      throw Error('Edit ended at a different reference pose');
+    const frames = {};
+    for (let extra = 0; extra <= 512; extra++) {
+      const measure = [0, 1, 3, 7, 15].includes(extra);
+      // An ordinary draw runs the live display filter during convergence.
+      // Unmeasured steps can omit display work. Both implementations still
+      // produce the complete filtered texture on the last compute-only step.
+      await step(measure);
+      if (measure || r.settled) {
+        frames[extra] = {
+          raw: await read(r.indirect[r.index].texture),
+          displayed: await read(r.shadeBindings[10].texture),
+        };
+      }
+      if (r.settled) return { extra, frames };
+    }
+    throw Error('Lighting failed to settle');
+  };
+  globalThis.finishTests = () => {
+    r.destroy();
+    if (errors.length) throw Error(errors[0]);
+  };
   const info = r.adapterInfo;
   return [info?.vendor, info?.architecture, info?.description].filter(Boolean);
 }
@@ -270,7 +324,7 @@ await inBrowser(
     if (baseline) await mountCheckout(page, url, baseline, 'baseline/');
     await page.goto(url + 'src/math.js');
     const adapter = await page.evaluate(setup, {
-      shader: baseline ? null : shader,
+      shader: sceneIds.every((id) => reference[id]) ? null : shader,
       density,
       shadow,
       samples,
@@ -289,6 +343,23 @@ await inBrowser(
       const ref = reference[id];
       const stats = { receivers: ref.settled.length / 3 };
       for (const batches of sets) {
+        if (recovery) {
+          const edits = {};
+          for (const action of reverse ? ['reverse'] : ['relight', 'motion']) {
+            assert.deepEqual(await select(batches), ref.layout);
+            const { extra, frames } = await page.evaluate((name) => globalThis.recover(name), action);
+            edits[action] = { extra, frames: {} };
+            for (const [time, fields] of Object.entries(frames)) {
+              edits[action].frames[time] = {
+                raw: metrics(fields.raw, ref.settled),
+                displayed: metrics(fields.displayed, ref.settled),
+              };
+            }
+            console.error(new Date().toISOString(), id, batches * 4, action, 'extra frames', extra);
+          }
+          stats[batches * 4] = edits;
+          continue;
+        }
         assert.deepEqual(await select(batches), ref.layout);
         const a = await page.evaluate(() => globalThis.solveGallery());
         const phases = {};
@@ -319,7 +390,8 @@ await inBrowser(
         console.error(new Date().toISOString(), id, batches * 4, phases.settled.filtered);
       }
       results[id] = stats;
-      const path = output + 'quality' + suffix + (baseline ? '-baseline' : '') + '.json';
+      const name = reverse ? 'reverse' : recovery ? 'recovery' : 'quality';
+      const path = output + name + suffix + (baseline ? '-baseline' : '') + '.json';
       await writeFile(path, JSON.stringify(results, null, 2) + '\n');
     }
     await page.evaluate(() => globalThis.finishTests());
