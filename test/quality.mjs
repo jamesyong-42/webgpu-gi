@@ -1,20 +1,27 @@
 // Compare the gallery's progressive solution to a separate high-sample solve.
-// REFERENCE=path reuses an existing reference after checking the scene layout.
-import { inBrowser } from './browser.mjs';
+// REFERENCE=path reuses an existing reference after checking scene content.
+import { inBrowser, mountCheckout } from './browser.mjs';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 
 const shader = await readFile(new URL('./reference.wgsl', import.meta.url), 'utf8');
 const reference = process.env.REFERENCE ? JSON.parse(await readFile(process.env.REFERENCE, 'utf8')) : {};
 const results = {};
+const baseline = process.env.BASELINE;
+const balanced = process.env.QUALITY === 'balanced';
+if (process.env.QUALITY && !balanced)
+  throw Error('Choose QUALITY=balanced or omit QUALITY for the reduced study.');
+const suffix = balanced ? '-balanced' : '';
 const sceneIds = process.env.SCENE ? [process.env.SCENE] : ['cornell', 'nocturne', 'atrium'];
-const sets = (process.env.BATCHES || '12,24,40').split(',').map(Number);
+if (baseline && !sceneIds.every((id) => reference[id]))
+  throw Error('Set REFERENCE to the current revision’s reference file before measuring BASELINE.');
+const sets = (process.env.BATCHES || (balanced ? '24' : '12,24,40')).split(',').map(Number);
 if (sets.some((x) => !Number.isSafeInteger(x) || x < 1 || x > 256))
   throw Error('BATCHES expects integers from 1 through 256.');
 const samples = 1024;
 const rounds = 16;
-const density = 2;
-const shadow = 1024;
+const density = balanced ? 8 : 2;
+const shadow = balanced ? 2048 : 1024;
 const output = 'test/output/';
 await mkdir(output, { recursive: true });
 
@@ -24,13 +31,15 @@ async function setup({ shader, density, shadow, samples, rounds }) {
   const { scenes, initialState } = await import('/src/scenes.js');
   const r = await createRenderer(document.createElement('canvas'));
   const d = r.device;
-  const module = d.createShaderModule({ code: (await shaderSource()) + '\n' + shader });
-  for (const name of ['referenceTrace', 'referenceSweep']) {
-    r.pipelines[name] = await d.createComputePipelineAsync({
-      label: name,
-      layout: 'auto',
-      compute: { module, entryPoint: name },
-    });
+  if (shader) {
+    const module = d.createShaderModule({ code: (await shaderSource()) + '\n' + shader });
+    for (const name of ['referenceTrace', 'referenceSweep']) {
+      r.pipelines[name] = await d.createComputePipelineAsync({
+        label: name,
+        layout: 'auto',
+        compute: { module, entryPoint: name },
+      });
+    }
   }
   // Large receiving surfaces covering the floors, walls and ceiling.
   const faces = {
@@ -56,7 +65,7 @@ async function setup({ shader, density, shadow, samples, rounds }) {
     ],
   };
   let state, layout;
-  globalThis.selectScene = (id, batches) => {
+  globalThis.selectScene = async (id, batches) => {
     const scene = scenes.find((s) => s.id === id);
     if (!scene) throw Error('Unknown scene ' + id);
     r.setScene(scene, { density, shadow, batches, haze: false, areaLights: true });
@@ -68,7 +77,13 @@ async function setup({ shader, density, shadow, samples, rounds }) {
       return Array.from(cards.slice(base, base + 4));
     });
     if (rectangles.some(([, , w, h]) => !(w && h))) throw Error('Missing receiver');
-    layout = { id, width, height, texels, rectangles, density, shadow, samples, rounds };
+    const source = JSON.stringify([scene.objects, scene.bounds, state.lighting]);
+    const signature = Array.from(
+      new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source)))
+    )
+      .map((v) => v.toString(16).padStart(2, '0'))
+      .join('');
+    layout = { id, width, height, texels, rectangles, density, shadow, samples, rounds, signature };
     return layout;
   };
   async function read(texture) {
@@ -115,9 +130,8 @@ async function setup({ shader, density, shadow, samples, rounds }) {
       resources.push(t);
       return { texture: t, view: t.createView() };
     };
-    const links = d.createBuffer({ size: texels * samples * 4, usage: GPUBufferUsage.STORAGE });
     const block = d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    resources.push(links, block);
+    resources.push(block);
     const maps = [image(), image()],
       direct = image(),
       h = image();
@@ -131,46 +145,58 @@ async function setup({ shader, density, shadow, samples, rounds }) {
       13: maps[0],
       14: direct,
     });
-    const trace = r.group('referenceTrace', {
-      ...world,
-      0: r.uniform,
-      2: r.treeBuffer,
-      5: links,
-      11: maps[0],
-      26: r.panelBuffer,
-      30: block,
-    });
-    const sweep = maps.map((map, i) =>
-      r.group('referenceSweep', {
-        ...world,
-        0: r.uniform,
-        5: links,
-        8: r.linear,
-        9: direct,
-        11: map,
-        12: h,
-        13: maps[1 - i],
-      })
-    );
-    async function compute(name, group, n = 1) {
+    // Keep the 1,024-direction test buffers within the WebGPU storage
+    // binding limit even at the gallery's actual Balanced density.
+    const chunks = [];
+    const capacity = Math.min(16384, Math.floor(d.limits.maxStorageBufferBindingSize / (samples * 4)));
+    for (let offset = 0; offset < texels; offset += capacity) {
+      const count = Math.min(capacity, texels - offset);
+      const links = d.createBuffer({ size: count * samples * 4, usage: GPUBufferUsage.STORAGE });
+      resources.push(links);
+      const shared = { ...world, 0: r.uniform, 5: links, 30: block };
+      const trace = r.group('referenceTrace', {
+        ...shared,
+        2: r.treeBuffer,
+        11: maps[0],
+        26: r.panelBuffer,
+      });
+      const sweep = maps.map((map, i) =>
+        r.group('referenceSweep', {
+          ...shared,
+          8: r.linear,
+          9: direct,
+          11: map,
+          12: h,
+          13: maps[1 - i],
+        })
+      );
+      chunks.push({ offset, count, trace, sweep });
+    }
+    async function compute(name, group, count, n = 1) {
       const enc = d.createCommandEncoder();
       const pass = enc.beginComputePass();
       pass.setPipeline(r.pipelines[name]);
       pass.setBindGroup(0, group);
-      pass.dispatchWorkgroups(Math.ceil(texels / 64), n);
+      pass.dispatchWorkgroups(Math.ceil(count / 64), n);
       pass.end();
       d.queue.submit([enc.finish()]);
       await d.queue.onSubmittedWorkDone();
     }
     r.draw(state, { computeOnly: true });
-    await compute('inject', inject);
-    for (let k = 0; k < samples; k += 16) {
-      d.queue.writeBuffer(block, 0, new Uint32Array([k, 0, 0, 0]));
-      await compute('referenceTrace', trace, Math.min(samples - k, 16));
+    await compute('inject', inject, texels);
+    for (const { offset, count, trace } of chunks) {
+      for (let k = 0; k < samples; k += 16) {
+        d.queue.writeBuffer(block, 0, new Uint32Array([k, offset, count, 0]));
+        await compute('referenceTrace', trace, count, Math.min(samples - k, 16));
+      }
     }
     let first;
     for (let k = 0; k < rounds; k++) {
-      await compute('referenceSweep', sweep[k % 2]);
+      // Complete the whole atlas before exchanging the two Jacobi maps.
+      for (const { offset, count, sweep } of chunks) {
+        d.queue.writeBuffer(block, 0, new Uint32Array([0, offset, count, 0]));
+        await compute('referenceSweep', sweep[k % 2], count);
+      }
       if (!k) first = await read(h.texture);
     }
     const settled = await read(h.texture);
@@ -237,8 +263,9 @@ function metrics(test, ref) {
 }
 await inBrowser(
   async (page, url) => {
+    if (baseline) await mountCheckout(page, url, baseline);
     await page.goto(url + 'src/math.js');
-    await page.evaluate(setup, { shader, density, shadow, samples, rounds });
+    await page.evaluate(setup, { shader: baseline ? null : shader, density, shadow, samples, rounds });
     for (const id of sceneIds) {
       const select = (batches) =>
         page.evaluate(({ id, batches }) => globalThis.selectScene(id, batches), { id, batches });
@@ -246,7 +273,7 @@ await inBrowser(
         console.error(new Date().toISOString(), 'Computing reference', id);
         await select(1);
         reference[id] = await page.evaluate(() => globalThis.solveReference());
-        await writeFile(output + 'reference.json', JSON.stringify(reference));
+        await writeFile(output + 'reference' + suffix + '.json', JSON.stringify(reference));
       }
       const ref = reference[id];
       const stats = { receivers: ref.settled.length / 3 };
@@ -267,7 +294,8 @@ await inBrowser(
         console.error(new Date().toISOString(), id, batches * 4, phases.settled.filtered);
       }
       results[id] = stats;
-      await writeFile(output + 'quality.json', JSON.stringify(results, null, 2) + '\n');
+      const path = output + 'quality' + suffix + (baseline ? '-baseline' : '') + '.json';
+      await writeFile(path, JSON.stringify(results, null, 2) + '\n');
     }
     await page.evaluate(() => globalThis.finishTests());
   },

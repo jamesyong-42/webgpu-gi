@@ -1,13 +1,15 @@
 // Test-only, fixed-budget transport. The geometric query, packing, source
 // atlas and material model match the gallery. The directions and the order
 // of accumulation are independent of its progressive sampling algorithm.
+// x starts a block of 16 directions, y offsets the chunk of receivers.
+// Each buffer holds every direction for its own contiguous set of texels.
 @group(0) @binding(30) var<uniform> referenceBlock: vec4u;
 
 @compute @workgroup_size(64)
 fn referenceTrace(@builtin(global_invocation_id) gid: vec3u) {
-  let i = gid.x;
-  let count = arrayLength(&tiles) * 16u;
-  if (i >= count) { return; }
+  let i = referenceBlock.y + gid.x;
+  let count = referenceBlock.z;
+  if (gid.x >= count) { return; }
   let a = address(i);
   let s = surfaceAt(objects[a.id], a.face, a.uv);
   let k = gid.y + referenceBlock.x;
@@ -19,19 +21,19 @@ fn referenceTrace(@builtin(global_invocation_id) gid: vec3u) {
   let ray = cosineRay(s.n, fract(rotate + square));
   // A negative cosine disables the emitter mixture. Every reference ray
   // uses its ordinary surface endpoint, including direct panel hits.
-  links[k * count + i] = endpoint(i>>4u, s.p + s.n * EPS, ray, -1.);
+  links[k * count + gid.x] = endpoint(i>>4u, s.p + s.n * EPS, ray, -1.);
 }
 
 @compute @workgroup_size(64)
 fn referenceSweep(@builtin(global_invocation_id) gid: vec3u) {
-  let count = arrayLength(&tiles) * 16u;
-  let i = gid.x;
-  if (i >= count) { return; }
+  let count = referenceBlock.z;
+  let i = referenceBlock.y + gid.x;
+  if (gid.x >= count) { return; }
   let a = address(i);
   let samples = arrayLength(&links) / count;
   var sum = vec3f(0);
   for (var k = 0u; k < samples; k++) {
-    sum += gather(links[k * count + i]);
+    sum += gather(links[k * count + gid.x]);
   }
   let h = sum / f32(samples);
   let direct = textureLoad(directMap, a.xy, 0).rgb;

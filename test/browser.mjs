@@ -1,6 +1,20 @@
 import { chromium } from 'playwright';
 import { serve } from '../server.mjs';
 import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+
+// Load modules and WGSL from a second local tree without modifying it.
+export function mountCheckout(page, url, directory, prefix = '') {
+  return page.route(url + prefix + 'src/**', async (route) => {
+    const file = new URL(route.request().url()).pathname.slice(prefix.length + 1);
+    if (!/^src\/[a-zA-Z0-9_/-]+\.(js|wgsl)$/.test(file)) return route.abort();
+    return route.fulfill({
+      body: await readFile(resolve(directory, file)),
+      contentType: file.endsWith('.js') ? 'text/javascript' : 'text/plain',
+    });
+  });
+}
 
 export async function inBrowser(run, { hardware = false, width = 960, height = 600 } = {}) {
   const server = serve(0);

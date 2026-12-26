@@ -1,8 +1,6 @@
 // Render the same workload in a pair of checkouts, swapping execution order
 // every frame to reduce bias from temperature, clock rate and shared hosts.
-import { inBrowser } from './browser.mjs';
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { inBrowser, mountCheckout } from './browser.mjs';
 import { execFileSync } from 'node:child_process';
 
 const directory = process.env.BASELINE;
@@ -24,14 +22,7 @@ if (![params.width, params.height, params.samples].every((n) => Number.isSafeInt
   throw Error('Bad dimensions or sample count');
 const source = [revision(directory), revision('.')];
 await inBrowser(async (page, url) => {
-  await page.route(url + 'baseline/src/**', async (route) => {
-    const file = new URL(route.request().url()).pathname.slice('/baseline/'.length);
-    if (!/^src\/[a-zA-Z0-9_/-]+\.(js|wgsl)$/.test(file)) return route.abort();
-    return route.fulfill({
-      body: await readFile(resolve(directory, file)),
-      contentType: file.endsWith('.js') ? 'text/javascript' : 'text/plain',
-    });
-  });
+  await mountCheckout(page, url, directory, 'baseline/');
   await page.goto(url + 'src/math.js');
   const report = await page.evaluate(async ({ id, width, height, quality, samples, hardware }) => {
     const { distribution, softwareAdapter } = await import('/src/benchmark.js');
