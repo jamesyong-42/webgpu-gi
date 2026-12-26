@@ -1,5 +1,7 @@
 # Solstice · WebGPU global illumination
 
+**[Open the live demo](https://jamesyong-42.github.io/webgpu-gi/)** · [Compare direct light and full GI](https://jamesyong-42.github.io/webgpu-gi/?scene=cornell&mode=compare)
+
 Move the sun through a sculpture court. Watch a red wall tint a white pedestal. Turn the lights down in a mirrored corridor. Solstice is a small real-time renderer built with JavaScript, WebGPU and WGSL.
 
 ![Sunlight on a red trefoil above a reflecting pool](assets/atrium-full.jpg)
@@ -28,6 +30,8 @@ npm run dev
 Open [localhost:3000](http://localhost:3000). The app has no runtime dependencies or required build step. A static server such as `python3 -m http.server 3000` also works. Use localhost or HTTPS for the multi-file app. Opening the source `index.html` directly from disk will block module and shader loading.
 
 A browser without WebGPU shows **Stills**, with the same scenes and lighting comparisons captured from the renderer. Live light, camera and object controls require a WebGPU adapter.
+
+GitHub Pages serves the root of the `gh-pages` branch over HTTPS. To publish a tested update from `main`, run `git push origin main:gh-pages`. The `.nojekyll` file lets Pages serve the project files directly.
 
 ### Take it offline
 
