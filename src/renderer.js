@@ -1,6 +1,7 @@
 import { clamp, cross, mul, orbit, rad, sub, unit, up } from './math.js';
 import { motionAt, refit, sweptBounds } from './motion.js';
 import { buildAtlas, buildBvh, buildMesh, packObjects } from './geometry.js';
+import { resource } from './resources.js';
 
 export const profiles = {
   eco: { density: 5, batches: 12, shadow: 1024, pixels: 760_000, haze: false },
@@ -34,7 +35,7 @@ async function compile(device, format) {
   const names = ['common', 'bvh', 'cache', 'view', 'post'];
   const parts = await Promise.all(
     names.map(async (name) => {
-      const r = await fetch(new URL('./shaders/' + name + '.wgsl', import.meta.url));
+      const r = await fetch(resource('src/shaders/' + name + '.wgsl'));
       if (!r.ok) throw Error('Could not load ' + name + '.wgsl');
       return r.text();
     })

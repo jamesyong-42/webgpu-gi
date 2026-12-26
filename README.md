@@ -16,9 +16,13 @@ cd webgpu-gi
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The app has no runtime dependencies or build step. A static server such as `python3 -m http.server 3000` also works. WebGPU needs localhost or HTTPS. Opening the HTML directly from disk will block shader loading.
+Open [localhost:3000](http://localhost:3000). The app has no runtime dependencies or required build step. A static server such as `python3 -m http.server 3000` also works. Use localhost or HTTPS for the multi-file app. Opening the source `index.html` directly from disk will block module and shader loading.
 
 A browser without WebGPU shows **Stills**, with the same scenes and lighting comparisons captured from the renderer. Live light, camera and object controls require a WebGPU adapter.
+
+### Take it offline
+
+Run `npm ci` and `npm run build` to generate **`dist/solstice.html`**. Copy that single file anywhere and open it in a browser. The shaders, JavaScript, styles and images are embedded. The file works offline in Chromium, including interactive rendering where the browser permits local WebGPU.
 
 ## Explore the light
 
@@ -68,6 +72,7 @@ npx playwright install chromium --only-shell
 npm test
 npm run test:gpu
 npm run test:stills
+npm run test:offline
 ```
 
 The browser tests use a native WebGPU canvas with SwiftShader and inspect linear irradiance before tone mapping. Run `npm run benchmark` for a small software benchmark. On a machine with a hardware adapter, use `HARDWARE=1 npm run benchmark` to request a hardware measurement. See [the benchmark guide](docs/validation.md) for details.

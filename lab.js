@@ -3,6 +3,7 @@ import { scenes, initialState, lightAt } from './src/scenes.js';
 import { bindCamera, constrain, interpolate } from './src/camera.js';
 import { clamp } from './src/math.js';
 import { saveFrame } from './src/save.js';
+import { resource } from './src/resources.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = document.querySelector('canvas');
@@ -66,7 +67,7 @@ document.addEventListener('pointerdown', (e) => {
 });
 
 function imagePath(scene, mode = 'full') {
-  return 'assets/' + scene.id + '-' + mode + '.jpg';
+  return resource('assets/' + scene.id + '-' + mode + '.jpg');
 }
 function preview() {
   $('still-main').src = imagePath(scene, state.mode === 3 ? 'full' : modeNames[state.mode]);

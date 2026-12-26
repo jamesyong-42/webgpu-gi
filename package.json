@@ -4,15 +4,20 @@
   "type": "module",
   "scripts": {
     "dev": "node server.mjs",
+    "build": "node build.mjs",
     "test": "node --test test/*.test.js",
     "test:gpu": "node test/gpu.mjs",
     "test:stills": "node test/stills.mjs",
+    "test:offline": "npm run build && node test/offline.mjs",
     "benchmark": "node test/benchmark.mjs",
     "capture": "node test/capture.mjs"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "playwright": "1.66.1",
     "pngjs": "7.0.0"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  }
 }

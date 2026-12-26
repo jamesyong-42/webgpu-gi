@@ -10,9 +10,12 @@ npx playwright install chromium --only-shell
 npm test
 npm run test:gpu
 npm run test:stills
+npm run test:offline
 ```
 
 The CPU tests cover geometry, transforms, atlas packing and dispatch coverage, BVH traversal indices and refits, and camera constraints. The browser tests start a temporary loopback server, compile the production WGSL in Playwright's Chromium headless shell, render to a native WebGPU canvas, read linear atlas values and inspect presented pixels. SwiftShader is the default adapter. The stills test explicitly disables WebGPU and checks all nine images at desktop and mobile viewport sizes.
+
+The [standalone test](../test/offline.mjs) moves the single-file build to an empty directory and disables networking in Chromium. It exercises the native canvas and lighting view switch, then disables WebGPU and decodes both sides of the comparison. The test fails on an HTTP request or browser error.
 
 ## Analytic references
 
