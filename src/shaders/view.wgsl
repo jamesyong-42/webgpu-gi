@@ -50,7 +50,46 @@ fn edgeGrid(uv: vec2f, width: f32) -> f32 {
   return smoothstep(0., width, min(d.x, d.y));
 }
 
-fn baseColor(o: ObjectData, p: vec3f, n: vec3f) -> vec3f {
+// Integrate 1 - smoothstep(0, w, distance to nearest integer). Each
+// period contains exactly w units of dark grout. Keep the origin near
+// zero before differencing to preserve precision on subpixel lines.
+fn seamIntegral(p: vec2f, w: f32) -> vec2f {
+  let period = floor(p + .5);
+  let x = clamp((p - period) / w, vec2f(-1), vec2f(1));
+  return w * (period + x * (1. - x * x * (1. - .5 * abs(x))));
+}
+
+fn tileCoverage(uv: vec2f, footprint: vec2f, w: f32) -> f32 {
+  let p = fract(uv + .5) - .5;
+  let span = clamp(footprint, vec2f(.0001), vec2f(8));
+  let dark = (seamIntegral(p + span * .5, w) - seamIntegral(p - span * .5, w)) / span;
+  let lit = clamp(1. - dark, vec2f(0), vec2f(1));
+  return lit.x * lit.y;
+}
+
+fn pixelWidth(z: f32) -> f32 {
+  return (2. * z) / (frame.eye.w * frame.screen.y);
+}
+
+// Ray cone spread on convex mirrors (Akenine-Möller et al., 2021,
+// eq. 5). The gallery spheres have known curvature 1/r. Keep flat
+// reflectors planar and let the GGX sampler handle roughness.
+fn reflectedWidth(o: ObjectData, z: f32, nv: f32, t: f32) -> f32 {
+  var width = pixelWidth(z + t);
+  if (u32(o.center.w) == SPHERE) {
+    width += 2. * t * pixelWidth(z) / (o.radius.x * max(.001, nv));
+  }
+  return width;
+}
+
+// Project the cone on each tile axis separately. At grazing angles
+// foreshortening can erase the rows while columns remain resolved.
+fn tileFootprint(tangent: vec2f, cosine: f32, span: f32) -> vec2f {
+  let slope = tangent / max(.001, abs(cosine));
+  return span * sqrt(1. + slope * slope);
+}
+
+fn baseColor(o: ObjectData, p: vec3f, n: vec3f, ray: vec3f, diameter: f32) -> vec3f {
   let kind = u32(o.radius.w);
   let base = o.diffuse.rgb;
   if (kind == 0u) {
@@ -59,7 +98,12 @@ fn baseColor(o: ObjectData, p: vec3f, n: vec3f) -> vec3f {
   let local = (p - o.center.xyz) * axes(o);
   let axis = dominant(n * axes(o));
   let uv = faceAxes(local + o.radius.xyz, axis) * o.x.w;
-  let grain = albedoNoise(uv * 147.) - .5;
+  let span = diameter * o.x.w;
+  let detail = 1. - smoothstep(.55, 2.2, span * 147.);
+  var grain = 0.;
+  if (detail > 0.) {
+    grain = (albedoNoise(uv * 147.) - .5) * detail;
+  }
   if (kind == 1u) {
     // Board-formed concrete, with formwork seams and recessed tie holes.
     let panel = uv / vec2f(2.4, 1.2);
@@ -79,9 +123,12 @@ fn baseColor(o: ObjectData, p: vec3f, n: vec3f) -> vec3f {
     return base * (.69 + .3 * stain + .33 * rings + .04 * grain) * seam;
   }
   if (kind == 3u || kind == 4u) {
-    let tile = uv * select(1., 5., kind == 4u);
-    let seam = mix(select(.52, .17, kind == 4u), 1., edgeGrid(tile, select(.004, .026, kind == 4u)));
-    let tint = albedoNoise(floor(tile));
+    let count = select(1., 5., kind == 4u);
+    let tile = uv * count;
+    let footprint = tileFootprint(faceAxes(ray * axes(o), axis), dot(ray, n), span * count);
+    let coverage = tileCoverage(tile, footprint, select(.004, .026, kind == 4u));
+    let seam = mix(select(.52, .17, kind == 4u), 1., coverage);
+    let tint = mix(albedoNoise(floor(tile)), .5, smoothstep(.5, 1.5, max(footprint.x, footprint.y)));
     let fleck = albedoNoise(uv * 37.);
     return base * (.87 + .16 * tint + .10 * fleck + .14 * grain) * seam;
   }
@@ -125,11 +172,11 @@ fn diffuseLighting(
   return emit + color * (1. - o.light.w) * incoming;
 }
 
-fn reflectedRadiance(p: vec3f, ray: vec3f, h: Hit, mode: u32) -> vec3f {
+fn reflectedRadiance(p: vec3f, ray: vec3f, h: Hit, mode: u32, diameter: f32) -> vec3f {
   let q = p + h.t * ray;
   let o = objects[h.id];
   let n = hitNormal(o, q);
-  let color = baseColor(o, q, n);
+  let color = baseColor(o, q, n, ray, diameter);
   return diffuseLighting(o, h.id, q, sunVisibility(q, n), color, mode, 1.);
 }
 
@@ -237,7 +284,7 @@ fn localLight(pos: vec4f, depth: f32, ray: vec3f, surface: vec4f) -> LocalLight 
     let small = albedoNoise(q * vec2f(4., 38.)) - .5;
     n = normalize(n + vec3f(.006 * sin(phase + q.x * 17.), 0, .014 * wave + .021 * small));
   }
-  let color = baseColor(o, p, n);
+  let color = baseColor(o, p, n, -v, pixelWidth(.035 / depth));
   let metal = o.light.w;
   let rough = o.diffuse.w;
   var sunCosine = 0.;
@@ -274,15 +321,17 @@ fn shade(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 
 @group(0) @binding(25) var polishedOut: texture_storage_2d<rgba16float, write>;
 
-fn mirrorLighting(s: LocalLight) -> vec3f {
-  let fresnel = s.f0 + (1. - s.f0) * pow(1. - clamp(dot(s.normal, s.view), 0., 1.), 5.);
+fn mirrorLighting(s: LocalLight, id: u32, depth: f32) -> vec3f {
+  let nv = clamp(dot(s.normal, s.view), 0., 1.);
+  let fresnel = s.f0 + (1. - s.f0) * pow(1. - nv, 5.);
   let strength = fresnel * (1. - .7 * s.rough);
   let origin = s.p + s.normal * s.bias;
   let ray = reflect(-s.view, s.normal);
   let h = trace(origin, ray);
   var bounced = skyColor(ray);
   if (h.id != NONE) {
-    bounced = reflectedRadiance(origin, ray, h, s.mode);
+    let diameter = reflectedWidth(objects[id], .035 / depth, nv, h.t);
+    bounced = reflectedRadiance(origin, ray, h, s.mode, diameter);
   }
   return s.color * (1. - strength) + bounced * strength;
 }
@@ -303,5 +352,5 @@ fn polished(@builtin(global_invocation_id) gid: vec3u, @builtin(num_workgroups) 
   let surface = textureLoad(normals, pixel, 0);
   let depth = textureLoad(depthMap, pixel, 0);
   let s = localLight(pos, depth, cameraDir(pos.xy), surface);
-  textureStore(polishedOut, pixel, vec4f(mirrorLighting(s), 1));
+  textureStore(polishedOut, pixel, vec4f(mirrorLighting(s, u32(surface.w), depth), 1));
 }

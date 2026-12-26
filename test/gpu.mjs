@@ -8,6 +8,7 @@ import { validateReprojection } from './reprojection.mjs';
 import { validateSampling } from './sampling.mjs';
 import { validateReflections } from './reflections.mjs';
 import { validateGloss } from './gloss.mjs';
+import { validateFootprints } from './footprint.mjs';
 import { validateFiltering } from './filter.mjs';
 import { validateEdits } from './edits.mjs';
 
@@ -23,6 +24,7 @@ await inBrowser(
     await page.goto(url + 'src/math.js');
     console.log('Temporal integration', await page.evaluate(validateSampling));
     console.log('GGX directional integration', await page.evaluate(validateGloss));
+    console.log('Procedural tile coverage', await page.evaluate(validateFootprints));
     console.log('Visible reflection queue', await page.evaluate(validateReflections));
     console.log('Card filtering and thin dividers', await page.evaluate(validateFiltering));
     console.log('Display reuse versus full shading', await page.evaluate(validateEdits));

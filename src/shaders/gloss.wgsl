@@ -49,7 +49,8 @@ fn sampleGloss(@builtin(global_invocation_id) gid: vec3u, @builtin(num_workgroup
   let n = normalize(surface.xyz);
   let at = vec2f(pixel) + .5;
   let viewRay = cameraDir(at);
-  let p = frame.eye.xyz + viewRay * (.035 / textureLoad(depthMap, pixel, 0));
+  let z = .035 / textureLoad(depthMap, pixel, 0);
+  let p = frame.eye.xyz + viewRay * z;
   let origin = p + n * select(.003, .019, o.y.w > 0.);
   let f0 = mix(vec3f(.04), o.diffuse.rgb, o.light.w);
   let sample =
@@ -61,7 +62,8 @@ fn sampleGloss(@builtin(global_invocation_id) gid: vec3u, @builtin(num_workgroup
     // The analytic sun is already integrated by highlight().
     var radiance = environment(sample.ray.y);
     if (h.id != NONE) {
-      radiance = reflectedRadiance(origin, sample.ray, h, viewMode(at.x / frame.screen.x));
+      let diameter = reflectedWidth(o, z, dot(n, -normalize(viewRay)), h.t);
+      radiance = reflectedRadiance(origin, sample.ray, h, viewMode(at.x / frame.screen.x), diameter);
     }
     value = radiance * sample.weight;
     distance = min(100., h.t);
@@ -158,7 +160,7 @@ fn resolveGloss(@builtin(global_invocation_id) gid: vec3u, @builtin(num_workgrou
   let s = localLight(pos, depth, cameraDir(pos.xy), surface);
   var color: vec3f;
   if (s.rough < .18) {
-    color = mirrorLighting(s);
+    color = mirrorLighting(s, u32(surface.w), depth);
   } else {
     let fv = s.f0 + (1. - s.f0) * pow(1. - clamp(dot(s.normal, s.view), 0., 1.), 5.);
     let reflected = filteredGloss(pixel, surface, depth, vec2i(0, 1)).rgb;
