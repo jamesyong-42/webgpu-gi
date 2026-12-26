@@ -1,3 +1,4 @@
+import { motionAt } from '../src/motion.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { scenes, initialState } from '../src/scenes.js';
@@ -27,5 +28,37 @@ for (const scene of scenes) {
         assert(eye.every(Number.isFinite));
         assert(eye[1] > 0 && c.radius > 0 && Math.abs(c.pitch) < 90);
       }
+  });
+}
+
+for (const scene of scenes) {
+  test(scene.name + ' keeps the near plane away from scenery across the camera range', () => {
+    const { first, count } = scene.motion;
+    const boxes = [...scene.objects];
+    for (const progress of [0.25, 0.5, 0.75, 1]) {
+      boxes.push(...motionAt(scene, progress).objects.slice(first, first + count));
+    }
+    for (const preset of scene.cameras) {
+      assert.deepEqual(constrain(structuredClone(preset), scene), preset);
+      for (let yaw = -75; yaw <= 75; yaw += 5)
+        for (let pitch = -40; pitch <= 70; pitch += 10)
+          for (let radius = 3; radius <= 12; radius += 0.5) {
+            const c = constrain({ ...preset, yaw, pitch, radius }, scene);
+            const eye = orbit(c.target, c.yaw, c.pitch, c.radius);
+            // A conservative gap around the eye, larger than the near distance.
+            for (const { lo, hi } of boxes) {
+              if (
+                eye[0] < lo[0] - 0.05 ||
+                eye[0] > hi[0] + 0.05 ||
+                eye[1] < lo[1] - 0.05 ||
+                eye[1] > hi[1] + 0.05 ||
+                eye[2] < lo[2] - 0.05 ||
+                eye[2] > hi[2] + 0.05
+              )
+                continue;
+              assert.fail('camera at ' + eye + ' overlaps bounds ' + lo + ' / ' + hi);
+            }
+          }
+    }
   });
 }

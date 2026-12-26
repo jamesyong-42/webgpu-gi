@@ -82,6 +82,8 @@ function atrium() {
     motion: { first, count: objects.length - first, pivot: center, translation: [0, 0, 0], angle: 360 },
     id: 'atrium',
     name: 'The Atrium',
+    // Inside the window mullions and clear of the lowest stair.
+    orbitLimits: { halfWidth: 6.42, ceiling: 6.6, minZ: 1.72, minRadius: 4.2, maxRadius: 12 },
     objects,
     bounds: { center: [0, 3, 0], radius: 13 },
     cameras: [
@@ -117,6 +119,8 @@ function cornell() {
     motion: { first, count: 1, pivot: [0.94, 1.84, -0.25], translation: [-1.2, 1.95, 0.32], angle: 0 },
     id: 'cornell',
     name: 'Color Study',
+    // Stay beyond the foreground pedestal and the raised sphere.
+    orbitLimits: { halfWidth: 3.8, ceiling: 4.83, minZ: 1.5, minRadius: 3.3, maxRadius: 9.8 },
     objects,
     bounds: { center: [0, 2.5, 0], radius: 7 },
     cameras: [
@@ -161,6 +165,8 @@ function nocturne() {
     motion: { first, count: 1, pivot: [0, 2.14, -0.8], translation: [0.95, 1.3, -0.35], angle: 0 },
     id: 'nocturne',
     name: 'After Hours',
+    // Follow the open passage inside the luminous columns.
+    orbitLimits: { halfWidth: 2.92, ceiling: 4.8, minZ: 1.2, minRadius: 3.35, maxRadius: 9.6 },
     objects,
     bounds: { center: [0, 2.75, 0], radius: 12 },
     cameras: [

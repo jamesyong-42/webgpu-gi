@@ -18,6 +18,8 @@ The CPU tests cover geometry, transforms, atlas packing and dispatch coverage, B
 
 The [standalone test](../test/offline.mjs) moves the single-file build to an empty directory and disables networking in Chromium. It exercises the native canvas and lighting view switch, then disables WebGPU and decodes both sides of the comparison. The test fails on an HTTP request or browser error.
 
+The [camera sweep](../test/camera.test.js) covers 63,612 combinations of requested yaw, pitch and zoom across nine camera targets. It checks the constrained eye against static object bounds and five poses of each moving assembly, with a 0.05-unit margin. The nine preset views must be unchanged by the constraints.
+
 ## Analytic references
 
 [transport.mjs](../test/transport.mjs) reads RGBA16F **before** display filtering, exposure, bloom and tone mapping. All values below are linear irradiance divided by π. The first checks use replacement sweeps to isolate the transport operator. A separate check uses the shipped temporal mixing policy and stopping rule.

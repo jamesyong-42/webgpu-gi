@@ -358,7 +358,7 @@ function tick(now) {
   lastTick = now;
   if (tween) {
     const t = clamp((now - tween.time) / 650, 0, 1);
-    state.camera = interpolate(tween.start, tween.end, t);
+    state.camera = constrain(interpolate(tween.start, tween.end, t), scene);
     if (t === 1) tween = null;
   }
 }

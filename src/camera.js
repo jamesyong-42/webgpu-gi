@@ -4,19 +4,26 @@ import { clamp, mix, lerp, rad } from './math.js';
 // opens towards +Z, so there is room to pull back to frame the whole space.
 export function constrain(camera, scene) {
   const [x, y, z] = camera.target;
-  const width = { atrium: 6.68, cornell: 3.8, nocturne: 4.74 }[scene.id];
-  const ceiling = { atrium: 6.6, cornell: 4.83, nocturne: 5 }[scene.id];
-  const min = { atrium: 4.2, cornell: 3.3, nocturne: 3.35 }[scene.id];
-  const max = { atrium: 12, cornell: 9.8, nocturne: 9.6 }[scene.id];
-  camera.radius = clamp(camera.radius, min, max);
+  const { halfWidth, ceiling, minZ, minRadius, maxRadius } = scene.orbitLimits;
+  camera.radius = clamp(camera.radius, minRadius, maxRadius);
   const r = camera.radius;
   const deg = (a) => (Math.asin(clamp(a, -0.96, 0.96)) * 180) / Math.PI;
-  camera.pitch = clamp(camera.pitch, deg((0.36 - y) / r), deg((ceiling - y) / r));
+  // Project the allowed orbit onto the near boundary of the clear space.
+  // Solve pitch first, then yaw on the resulting horizontal circle.
+  const angleLimit = (radius) => (Math.acos(clamp((minZ - z) / radius, 0, 1)) * 180) / Math.PI;
+  const pitch = angleLimit(r);
+  camera.pitch = clamp(
+    camera.pitch,
+    Math.max(-pitch, deg((0.36 - y) / r)),
+    Math.min(pitch, deg((ceiling - y) / r))
+  );
   const side = r * Math.cos(rad(camera.pitch));
-  camera.yaw = clamp(camera.yaw, deg((-width - x) / side), deg((width - x) / side));
-  // Keep the camera clear of the far end of the night corridor.
-  if (scene.id === 'nocturne')
-    camera.radius = Math.min(camera.radius, (8.85 - z) / Math.cos(rad(camera.pitch)));
+  const yaw = angleLimit(side);
+  camera.yaw = clamp(
+    camera.yaw,
+    Math.max(-yaw, deg((-halfWidth - x) / side)),
+    Math.min(yaw, deg((halfWidth - x) / side))
+  );
   return camera;
 }
 
