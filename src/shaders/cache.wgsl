@@ -90,7 +90,7 @@ fn endpoint(tile: u32, origin: vec3f, ray: vec3f, cosine: f32) -> u32 {
     return flag;
   }
   let o = objects[hit.id];
-  if (cosine >= 0. && o.y.w < 0. && (flag & MIRRORED) == 0u) {
+  if (PANEL_SAMPLING && cosine >= 0. && o.y.w < 0. && (flag & MIRRORED) == 0u) {
     let axis = panels[u32(-o.y.w) - 1u].y;
     if (faceAxis(o, localPoint(o, p)) == axis) {
       return flag | encodePanel(tile, o, axis, d, cosine, hit.t);
@@ -118,7 +118,7 @@ fn makeLink(pixel: vec2u, tile: u32, s: Surface, id: u32, seed: vec2f, sampleInd
   var k = sampleIndex;
   // Keep the three cosine rays on a contiguous R2 sequence.
   // The fourth ray separately stratifies panel choice and position.
-  if (frame.sweepHi.w > 0.) {
+  if (PANEL_SAMPLING && frame.sweepHi.w > 0.) {
     let batch = sampleIndex >> 2u;
     if ((sampleIndex & 3u) == 3u) {
       let u = temporalPoint(pixel, batch);
@@ -237,6 +237,10 @@ fn gather(link: u32) -> vec3f {
   return textureSampleLevel(outgoing, linearFilter, uv, 0).rgb * weight;
 }
 
+// The bounce pass consumes the same four words together. A read-only
+// view of the link buffer keeps the writes in repair scalar and independent.
+@group(0) @binding(29) var<storage, read> readLinks: array<vec4u>;
+
 // Only the current batch has repaired paths. Pool the stable directions
 // across a fixed group, giving their mean exactly the number of stable
 // slots in the current batch. Over one cycle each direction contributes
@@ -250,15 +254,22 @@ fn gatherMoving(i: u32, count: u32) -> vec3f {
   var freshSum = vec3f(0);
   var freshCount = 0u;
   for (var batch = first; batch < end; batch++) {
-    let base = (batch * count + i) * 4u;
+    let packedBatch = readLinks[batch * count + i];
     for (var j = 0u; j < 4u; j++) {
-      let link = links[base + j];
-      if ((link & MOVABLE) == 0u) {
-        fixedSum += gatherLink(link);
-        fixedCount++;
-      } else if (batch == current) {
-        freshSum += gatherLink(link);
+      let link = packedBatch[j];
+      let live = (link & MOVABLE) != 0u;
+      if (live && batch != current) {
+        continue;
+      }
+      // Share one lookup between the two sums so neighboring lanes
+      // can take it together even when their motion flags differ.
+      let value = gatherLink(link);
+      if (live) {
+        freshSum += value;
         freshCount++;
+      } else {
+        fixedSum += value;
+        fixedCount++;
       }
     }
   }
@@ -267,16 +278,18 @@ fn gatherMoving(i: u32, count: u32) -> vec3f {
 }
 
 fn gatherActive(i: u32, count: u32) -> vec3f {
-  if (frame.post.w > .5) {
+  // Moving receivers have no stable directions. They use the single
+  // repaired batch through the ordinary progressive path below.
+  if (frame.post.w > .5 && !inMotion(f32(tiles[i >> 4u].x))) {
     return gatherMoving(i, count);
   }
   let activeCount = u32(frame.solve.z);
   if (frame.center.w > .5) {
     var total = vec3f(0);
     for (var b = 0u; b < activeCount; b++) {
-      let first = (b * count + i) * 4u;
+      let packedBatch = readLinks[b * count + i];
       for (var j = 0u; j < 4u; j++) {
-        total += gatherLink(links[first + j]);
+        total += gatherLink(packedBatch[j]);
       }
     }
     return total / (4. * f32(activeCount));
@@ -286,9 +299,9 @@ fn gatherActive(i: u32, count: u32) -> vec3f {
   for (var k = 0u; k < batches; k++) {
     let ordinal = (u32(frame.solve.w) * 4u + k) % activeCount;
     let batch = (u32(frame.settings.z) + ordinal) % u32(frame.solve.y);
-    let base = (batch * count + i) * 4u;
+    let packedBatch = readLinks[batch * count + i];
     for (var j = 0u; j < 4u; j++) {
-      sum += gatherLink(links[base + j]);
+      sum += gatherLink(packedBatch[j]);
     }
   }
   return sum / (4. * f32(batches));

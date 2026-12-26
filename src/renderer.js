@@ -63,11 +63,11 @@ async function compile(device, format) {
   const errors = report.messages.filter((m) => m.type === 'error');
   if (errors.length) throw Error(errors.map((m) => m.lineNum + ' ' + m.message).join('\n'));
   const all = {};
-  function compute(name) {
-    all[name] = device.createComputePipelineAsync({
-      label: name,
+  function compute(name, key = name, constants = {}) {
+    all[key] = device.createComputePipelineAsync({
+      label: key,
       layout: 'auto',
-      compute: { module, entryPoint: name },
+      compute: { module, entryPoint: name, constants },
     });
   }
   function render(name, vs, fs, target = hdr, z = undefined) {
@@ -91,7 +91,10 @@ async function compile(device, format) {
     'sampleGloss',
     'filterGlossX',
     'resolveGloss',
-  ].forEach(compute);
+  ].forEach((name) => compute(name));
+  for (const name of ['buildLinks', 'repair', 'bounce']) {
+    compute(name, name + 'Cosine', { PANEL_SAMPLING: false });
+  }
   render('sun', 'shadowVS', null, hdr, depthState);
   render('mesh', 'cameraVS', 'geometryFS', hdr, { ...depthState, depthCompare: 'greater' });
   render('shade', 'fullscreen', 'shade');
@@ -216,8 +219,11 @@ export class Renderer {
     this.screen = [];
     this.drawCount = 0;
   }
+  pipeline(name) {
+    return (!this.panelGroup && this.pipelines[name + 'Cosine']) || this.pipelines[name];
+  }
   group(name, resources) {
-    const layout = this.pipelines[name].getBindGroupLayout(0);
+    const layout = this.pipeline(name).getBindGroupLayout(0);
     const entries = Object.entries(resources).map(([key, item]) => ({
       binding: Number(key),
       resource: item instanceof GPUBuffer ? { buffer: item } : (item.view ?? item),
@@ -336,7 +342,7 @@ export class Renderer {
         1: common[1],
         3: common[3],
         4: tiles[4],
-        5: links,
+        29: links,
         8: this.linear,
         9: direct,
         10: indirect[i],
@@ -664,7 +670,7 @@ export class Renderer {
     });
     const colorAttachment = (view) => ({ view, loadOp: 'clear', storeOp: 'store' });
     const drawMesh = (pass, name, group) => {
-      pass.setPipeline(this.pipelines[name]);
+      pass.setPipeline(this.pipeline(name));
       pass.setBindGroup(0, group);
       pass.setVertexBuffer(0, this.vertices);
       pass.setIndexBuffer(this.indices, 'uint32');
@@ -672,7 +678,7 @@ export class Renderer {
     };
     const compute = (name, group, invocations = this.atlas.texels) => {
       const pass = encoder.beginComputePass(stamp(name));
-      pass.setPipeline(this.pipelines[name]);
+      pass.setPipeline(this.pipeline(name));
       pass.setBindGroup(0, group);
       if (name === 'repair') pass.dispatchWorkgroupsIndirect(this.dispatch, 0);
       else if (

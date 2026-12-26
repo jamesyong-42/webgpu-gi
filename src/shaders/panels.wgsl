@@ -114,7 +114,14 @@ fn panelLink(tile: u32, origin: vec3f, n: vec3f, id: u32, u: vec2f, choice: f32)
   return flag | encodePanel(tile, o, axis, ray, dot(n, ray), hit.t);
 }
 
+// Specialize at pipeline creation. A uniform branch here would run
+// for every read, even in scenes with no emissive panels.
+override PANEL_SAMPLING: bool = true;
+
 fn gatherLink(link: u32) -> vec3f {
+  if (!PANEL_SAMPLING) {
+    return gather(link);
+  }
   if ((link & 0x7fffu) == 0u && (link & COORDS) != 0u) {
     let payload = link >> 16u;
     let id = panels[(payload & 63u) - 1u].x;
