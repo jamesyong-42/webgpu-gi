@@ -4,7 +4,7 @@ import { inBrowser } from './browser.mjs';
 import { scenes } from '../src/scenes.js';
 const width = Number(process.env.WIDTH || 1440);
 const height = Math.round((width * 9) / 16);
-const samples = Number(process.env.SAMPLES || 10);
+const samples = Number(process.env.SAMPLES || 8);
 const names = ['direct', 'full', 'indirect'];
 
 await inBrowser(
@@ -51,5 +51,5 @@ await inBrowser(
       }
     }
   },
-  { width, height, hardware: !!process.env.HARDWARE }
+  { width, height, hardware: process.env.HARDWARE === '1' }
 );

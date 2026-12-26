@@ -23,8 +23,8 @@ await inBrowser(
         const canvas = document.querySelector('canvas');
         const r = await createRenderer(canvas);
         const profile = fast
-          ? { ...profiles.eco, density: 2, batches: 4, shadow: 768, haze: true }
-          : { ...profiles.eco, shadow: 2048, haze: true };
+          ? { ...profiles.balanced, density: 2, batches: 4, shadow: 768 }
+          : { ...profiles.balanced };
         const ease = (t) => t * t * (3 - 2 * t);
         const move = (t) => 0.4 * t + 0.6 * ease(t);
         function track(index, t) {
