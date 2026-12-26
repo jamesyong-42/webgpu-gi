@@ -1,0 +1,237 @@
+struct Vertex {
+  @builtin(position) clip: vec4f,
+  @location(0) p: vec3f,
+  @location(1) normal: vec3f,
+  @location(2) @interpolate(flat) id: u32,
+}
+
+fn rotated(p: vec3f) -> vec3f {
+  let r = frame.rotation.xy;
+  return vec3f(p.x * r.x + p.z * r.y, p.y, p.z * r.x - p.x * r.y);
+}
+
+fn inMotion(id: f32) -> bool {
+  return id >= frame.pivot.w && id < frame.moved.w;
+}
+
+fn moved(p: vec3f, id: f32) -> vec3f {
+  return select(p, frame.moved.xyz + rotated(p - frame.pivot.xyz), inMotion(id));
+}
+
+@vertex
+fn shadowVS(@location(0) p: vec3f, @location(2) id: f32) -> @builtin(position) vec4f {
+  return vec4f(shadowClip(moved(p, id)), 1.);
+}
+
+@vertex
+fn cameraVS(@location(0) position: vec3f, @location(1) normal: vec3f, @location(2) id: f32) -> Vertex {
+  let p = moved(position, id);
+  let n = select(normal, rotated(normal), inMotion(id));
+  let delta = p - frame.eye.xyz;
+  let z = dot(frame.forward.xyz, delta);
+  let xy = vec2f(dot(frame.right.xyz, delta) / frame.forward.w, dot(frame.up.xyz, delta)) * frame.eye.w;
+  let offset = frame.screen.zw * vec2f(2, -2) / frame.screen.xy;
+  let clip = vec4f(xy - offset * z, .035, z);
+  return Vertex(clip, p, n, u32(id));
+}
+
+fn albedoNoise(p: vec2f) -> f32 {
+  let i = vec2i(floor(p));
+  let q = fract(p);
+  let w = q * q * (3. - 2. * q);
+  let seed = u32(i.x) * 23321u + u32(i.y) * 90149u;
+  let a = mix(hash(seed), hash(seed + 23321u), w.x);
+  let b = mix(hash(seed + 90149u), hash(seed + 113470u), w.x);
+  return mix(a, b, w.y);
+}
+
+fn edgeGrid(uv: vec2f, width: f32) -> f32 {
+  let d = abs(fract(uv + .5) - .5);
+  return smoothstep(0., width, min(d.x, d.y));
+}
+
+fn baseColor(o: ObjectData, p: vec3f, n: vec3f) -> vec3f {
+  let kind = u32(o.radius.w);
+  let base = o.diffuse.rgb;
+  if (kind == 0u) {
+    return base;
+  }
+  let local = (p - o.center.xyz) * axes(o);
+  let axis = dominant(n * axes(o));
+  let uv = faceAxes(local + o.radius.xyz, axis) * o.x.w;
+  let grain = albedoNoise(uv * 147.) - .5;
+  if (kind == 1u) {
+    // Board-formed concrete, with formwork seams and recessed tie holes.
+    let panel = uv / vec2f(2.4, 1.2);
+    let tone = albedoNoise(floor(panel));
+    let mark = length(abs(fract(panel) - .5) * vec2f(2., 1.) - vec2f(.78, .31));
+    let tie = mix(.41, 1., smoothstep(.009, .017, mark));
+    let seam = .76 + .24 * edgeGrid(panel, .0025);
+    let clouds = albedoNoise(uv * 1.6) * .10 + albedoNoise(uv * 14.) * .06;
+    return base * (.88 + clouds + .08 * tone + .12 * grain) * tie * seam;
+  }
+  if (kind == 2u) {
+    let boards = uv * vec2f(5., .3);
+    let stain = albedoNoise(vec2f(floor(boards.x), 1.));
+    let grainUV = uv * vec2f(79., 1.5) + albedoNoise(uv * 3.) * 1.8;
+    let rings = albedoNoise(grainUV);
+    let seam = .64 + .36 * smoothstep(0., .02, abs(fract(boards.x + .5) - .5));
+    return base * (.69 + .3 * stain + .33 * rings + .04 * grain) * seam;
+  }
+  if (kind == 3u || kind == 4u) {
+    let tile = uv * select(1., 5., kind == 4u);
+    let seam = mix(select(.52, .17, kind == 4u), 1., edgeGrid(tile, select(.004, .026, kind == 4u)));
+    let tint = albedoNoise(floor(tile));
+    let fleck = albedoNoise(uv * 37.);
+    return base * (.87 + .16 * tint + .10 * fleck + .14 * grain) * seam;
+  }
+  return base * (1. + .07 * grain);
+}
+
+fn irradiance(o: ObjectData, id: u32, p: vec3f) -> vec3f {
+  let uv = project(o, id, p);
+  if (!uv.valid) {
+    return vec3f(0);
+  }
+  return
+    textureSampleLevel(indirectMap, linearFilter, uv.xy / vec2f(textureDimensions(indirectMap)), 0).rgb;
+}
+
+fn viewMode(x: f32) -> u32 {
+  if (frame.display.y == 3.) {
+    return select(1u, 0u, x < frame.display.z);
+  }
+  return u32(frame.display.y);
+}
+
+fn diffuseLighting(
+  o: ObjectData,
+  id: u32,
+  p: vec3f,
+  n: vec3f,
+  color: vec3f,
+  mode: u32,
+  contact: f32,
+) -> vec3f {
+  var incoming = vec3f(0);
+  var emit = vec3f(0);
+  if (mode != 2u) {
+    incoming = frame.sunlight.rgb * sunVisibility(p, n);
+    emit = o.light.rgb * frame.sky.w;
+  }
+  if (mode != 0u) {
+    incoming += irradiance(o, id, p) * contact;
+  }
+  return emit + color * (1. - o.light.w) * incoming;
+}
+
+fn reflection(p: vec3f, ray: vec3f, mode: u32) -> vec3f {
+  let h = trace(p, ray);
+  if (h.id == NONE) {
+    return skyColor(ray);
+  }
+  let q = p + h.t * ray;
+  let o = objects[h.id];
+  let n = hitNormal(o, q);
+  let color = baseColor(o, q, n);
+  return diffuseLighting(o, h.id, q, n, color, mode, 1.);
+}
+
+// GGX with Schlick Fresnel and correlated Smith visibility. Sunlight is
+// pre-divided by pi, which cancels the pi in the normal distribution.
+fn highlight(v: vec3f, n: vec3f, p: vec3f, rough: f32, f0: vec3f) -> vec3f {
+  let l = frame.sun.xyz;
+  let nl = dot(n, l);
+  if (nl <= 0.) {
+    return vec3f(0);
+  }
+  let h = normalize(v + l);
+  let a2 = sq(sq(max(.12, rough)));
+  let nv = max(.001, dot(n, v));
+  let nh = max(0., dot(n, h));
+  let vh = max(0., dot(v, h));
+  let d = a2 / sq(sq(nh) * (a2 - 1.) + 1.);
+  let vis = .5 / (nl * sqrt(nv * nv * (1. - a2) + a2) + nv * sqrt(nl * nl * (1. - a2) + a2));
+  let f = f0 + (1. - f0) * pow(1. - min(1., vh), 5.);
+  return min(vec3f(12), frame.sunlight.rgb * f * d * vis * sunVisibility(p, n));
+}
+
+// Reverse-Z G-buffer. The object index fits exactly in the alpha channel
+// of RGBA16F. World positions are reconstructed from the inverse depth.
+@group(0) @binding(20) var normals: texture_2d<f32>;
+
+@fragment
+fn geometryFS(vtx: Vertex) -> @location(0) vec4f {
+  return vec4f(normalize(vtx.normal), f32(vtx.id));
+}
+
+fn cameraDir(pixel: vec2f) -> vec3f {
+  let uv = (pixel + frame.screen.zw) / frame.screen.xy;
+  let xy = (uv * 2. - 1.) * vec2f(frame.forward.w, -1.) / frame.eye.w;
+  return frame.forward.xyz + xy.x * frame.right.xyz + xy.y * frame.up.xyz;
+}
+
+// Short-range occlusion restores contact detail below a cache texel.
+// It is a display correction to diffuse light only, never a feedback term.
+fn contactVisibility(pixel: vec2f, delta: vec3f, n: vec3f, z: f32) -> f32 {
+  let radius = .26;
+  let span = clamp(radius * .5 * frame.screen.y * frame.eye.w / z, 2., 52.);
+  let rotation = TAU * hash(u32(pixel.x) + u32(pixel.y) * 1901u + u32(frame.post.y) * 2999u);
+  var blocked = 0.;
+  for (var i = 0u; i < 10u; i++) {
+    let angle = rotation + 2.399963 * f32(i);
+    let r = 1. + span * sq((f32(i) + .5) * .1);
+    let q = vec2i(pixel + vec2f(cos(angle), sin(angle)) * r);
+    let depth = textureLoad(depthMap, q, 0);
+    if (depth == 0.) {
+      continue;
+    }
+    let d = cameraDir(vec2f(q) + .5) * (.035 / depth) - delta;
+    let dist = max(.0001, length(d));
+    let cosine = max(0., dot(d, n) / dist - .045);
+    blocked += cosine * max(0., 1. - dist / radius);
+  }
+  return max(.24, 1. - .19 * blocked);
+}
+
+@fragment
+fn shade(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  let pixel = vec2i(pos.xy);
+  let depth = textureLoad(depthMap, pixel, 0);
+  let ray = cameraDir(pos.xy);
+  if (depth == 0.) {
+    return vec4f(skyColor(normalize(ray)), 1);
+  }
+  let surface = textureLoad(normals, pixel, 0);
+  let id = u32(surface.w);
+  let o = objects[id];
+  var n = normalize(surface.xyz);
+  let delta = ray * (.035 / depth);
+  let p = frame.eye.xyz + delta;
+  let contact = contactVisibility(pos.xy, delta, n, .035 / depth);
+  let v = normalize(frame.eye.xyz - p);
+  if (o.radius.w == 6. && n.y > .99) {
+    // Shallow ripples. Only perturb the reflection, not visibility links.
+    let q = p.xz;
+    let phase = albedoNoise(q * vec2f(1.2, 2.5)) * 4.;
+    let wave = sin(dot(q, vec2f(3.8, 37.)) + phase) + .54 * sin(dot(q, vec2f(5.4, 74.)));
+    let small = albedoNoise(q * vec2f(4., 38.)) - .5;
+    n = normalize(n + vec3f(.006 * sin(phase + q.x * 17.), 0, .014 * wave + .021 * small));
+  }
+  let mode = viewMode(pos.x / frame.screen.x);
+  let color = baseColor(o, p, n);
+  let metal = o.light.w;
+  let rough = o.diffuse.w;
+  var c = diffuseLighting(o, id, p, n, color, mode, contact);
+  let f0 = mix(vec3f(.04), color, metal);
+  if (mode != 2u && rough > .13) {
+    c += highlight(v, n, p, rough, f0);
+  }
+  if (frame.post.z > .5 && rough < .45 && mode != 2u) {
+    let fresnel = f0 + (1. - f0) * pow(1. - clamp(dot(n, v), 0., 1.), 5.);
+    let strength = fresnel * (1. - .7 * rough);
+    let bounced = reflection(p + n * select(.003, .019, o.y.w > 0.), reflect(-v, n), mode);
+    c = c * (1. - strength) + bounced * strength;
+  }
+  return vec4f(c, 1);
+}

@@ -1,14 +1,220 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Solstice · WebGPU Light Lab</title><link rel="icon" href="data:,">
-<style>
-*{box-sizing:border-box}body{background:#101112;color:#eee;margin:0;font:14px system-ui}main{width:min(1400px,96vw);margin:auto}header,footer,nav,section,label{display:flex;align-items:center;gap:16px;flex-wrap:wrap}header,footer{justify-content:space-between;padding:18px 0}h1{margin:0;font-weight:500;font-size:22px;letter-spacing:-1px}small,output{font:11px monospace;letter-spacing:1px;color:#bbb}b{color:#ffc570}figure{margin:0;position:relative;background:#191a1b}canvas{width:100%;height:min(70vh,61vw);display:block;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}button{background:#242629;color:#eee;cursor:pointer;border:0;border-radius:6px;padding:10px 15px}button[aria-pressed=true]{background:#ffcb82;color:#171310}button:hover{outline:1px solid #bbb}nav{gap:5px}input{accent-color:#ffc570;width:110px}aside{position:absolute;inset:0 auto 0 50%;width:2px;background:white;cursor:ew-resize;touch-action:none}aside:after{content:'↔';position:absolute;top:48%;left:-17px;background:white;color:black;border-radius:50%;padding:8px 10px}p{color:#b5b5b5;font-size:13px}#error{color:#ffc570;white-space:pre-wrap}
-</style>
-<main>
-<header><h1><b>◒</b> Solstice &nbsp; <small>WEBGPU LIGHT LAB</small></h1>
-<nav><button data-mode="1" aria-pressed="true">Global illumination</button><button data-mode="0">Direct</button><button data-mode="2">Indirect</button><button data-mode="3">Compare</button></nav></header>
-<div id="error" role="alert"></div>
-<figure><canvas aria-label="Sunlit sculpture gallery"></canvas><aside hidden></aside></figure>
-<footer><section><label>Sun angle<input id="angle" type="range" min="-110" max="110" value="-68"></label><label>Exposure<input id="exposure" type="range" min="20" max="300" value="108"></label><button id="reset">Reset</button></section><output>Starting WebGPU…</output></footer>
-<p>Drag to orbit · Scroll to zoom · Compare shows direct lighting on the left and full GI on the right.</p>
-</main><script type="module" src="lab.js"></script></html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#101010" />
+    <meta
+      name="description"
+      content="Explore multi-bounce diffuse global illumination in your browser. Move the sun, compare lighting passes and inspect a real-time WebGPU renderer."
+    />
+    <title>Solstice — WebGPU Global Illumination</title>
+    <link rel="icon" href="assets/solstice.svg" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="split-icon" viewBox="0 0 24 24"><path d="M12 2v20M8 5H4v14h4M16 5h4v14h-4" /></symbol>
+      <symbol id="expand-icon" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5" /></symbol>
+      <symbol id="collapse-icon" viewBox="0 0 24 24">
+        <path d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5" />
+      </symbol>
+      <symbol id="sliders-icon" viewBox="0 0 24 24">
+        <path d="M3 7h4m4 0h10M3 17h10m4 0h4" />
+        <circle cx="9" cy="7" r="2" />
+        <circle cx="15" cy="17" r="2" />
+      </symbol>
+      <symbol id="chevron-icon" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></symbol>
+      <symbol id="compare-icon" viewBox="0 0 24 24"><path d="m9 8-4 4 4 4m6-8 4 4-4 4" /></symbol>
+      <symbol id="play-icon" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M6 4a1 1 0 0 1 1.5-.86l13 8a1 1 0 0 1 0 1.72l-13 8A1 1 0 0 1 6 20Z"
+        />
+      </symbol>
+      <symbol id="pause-icon" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14" /></symbol>
+      <symbol id="sun-icon" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
+      </symbol>
+      <symbol id="exposure-icon" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path stroke="none" fill="currentColor" d="M12 3a9 9 0 0 0 0 18Z" />
+      </symbol>
+      <symbol id="reset-icon" viewBox="0 0 24 24"><path d="M4 4v6h6M4.5 9a8 8 0 1 1 .8 8" /></symbol>
+      <symbol id="orbit-icon" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4" />
+        <ellipse cx="12" cy="12" rx="11" ry="5.5" transform="rotate(-35 12 12)" />
+        <circle cx="5" cy="20" r="1.4" fill="currentColor" />
+      </symbol>
+      <symbol id="camera-icon" viewBox="0 0 24 24">
+        <path d="M3 7h4l2-3h6l2 3h4v12H3Z" />
+        <circle cx="12" cy="13" r="3.5" />
+      </symbol>
+      <symbol id="close-icon" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></symbol>
+      <symbol id="save-icon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></symbol>
+    </svg>
+    <header>
+      <h1><img src="assets/solstice.svg" alt="" width="30" height="30" />Solstice<span>WebGPU GI</span></h1>
+      <nav aria-label="Lighting view" class="tabs">
+        <button data-mode="1" aria-pressed="true" title="Global illumination (1)">Full GI</button>
+        <button data-mode="0" aria-pressed="false" title="Direct lighting only (2)">Direct</button>
+        <button data-mode="2" aria-pressed="false" title="Indirect diffuse light (3)">Indirect</button>
+        <button data-mode="3" aria-pressed="false" title="Compare lighting (4)">
+          <svg><use href="#split-icon" /></svg>Compare
+        </button>
+      </nav>
+      <div class="tools">
+        <button id="status" aria-controls="settings" title="Renderer statistics">
+          <i></i><span>Starting</span>
+        </button>
+        <button
+          id="settings-toggle"
+          class="icon"
+          aria-label="Renderer settings"
+          title="Renderer settings"
+          aria-controls="settings"
+          aria-expanded="false"
+        >
+          <svg><use href="#sliders-icon" /></svg>
+        </button>
+        <button id="fullscreen" class="icon" aria-label="Enter fullscreen" title="Fullscreen (F)">
+          <svg><use href="#expand-icon" /></svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="stage">
+      <div id="still" aria-hidden="true">
+        <img id="still-main" src="assets/atrium-full.jpg" alt="" />
+        <img id="still-left" hidden alt="" />
+      </div>
+      <canvas aria-label="Interactive sculpture gallery" tabindex="0"></canvas>
+      <div id="comparison" hidden>
+        <span>Direct</span><span>Full GI</span>
+        <div
+          id="divider"
+          tabindex="0"
+          role="slider"
+          aria-valuemin="4"
+          aria-valuemax="96"
+          aria-valuenow="50"
+          aria-label="Direct lighting width"
+        >
+          <svg><use href="#compare-icon" /></svg>
+        </div>
+      </div>
+      <div id="message" role="status">Starting WebGPU…</div>
+      <div id="help">Drag to orbit <b>·</b> Scroll to zoom</div>
+      <section id="settings" class="panel" aria-labelledby="settings-title" hidden>
+        <div class="row">
+          <h2 id="settings-title">Renderer</h2>
+          <button id="close-settings" class="icon" aria-label="Close settings">
+            <svg><use href="#close-icon" /></svg>
+          </button>
+        </div>
+        <label class="row"
+          >Quality
+          <select id="quality">
+            <option value="eco">Performance</option>
+            <option value="balanced" selected>Balanced</option>
+            <option value="fine">High</option>
+          </select>
+        </label>
+        <label class="range" id="elevation-label">
+          <span>Sun elevation</span><output for="elevation"></output>
+          <input id="elevation" type="range" min="5" max="85" step="1" />
+        </label>
+        <label class="range" id="sky-label">
+          <span>Skylight</span><output for="sky"></output>
+          <input id="sky" type="range" min="0" max="2" step=".01" />
+        </label>
+        <label class="range">
+          <span id="motion-name">Rotation</span><output for="motion"></output>
+          <input id="motion" type="range" min="0" max="1" step=".001" value="0" />
+        </label>
+        <label class="row">Reflections<input type="checkbox" id="reflections" checked /></label>
+        <label class="row">Bloom<input type="checkbox" id="bloom" checked /></label>
+        <label class="row" id="haze-label">Light shafts<input type="checkbox" id="haze" checked /></label>
+        <dl>
+          <dt>Adapter</dt>
+          <dd id="adapter">—</dd>
+          <dt>Resolution</dt>
+          <dd id="resolution">—</dd>
+          <dt>Surface texels</dt>
+          <dd id="texels">—</dd>
+          <dt>Rays per texel</dt>
+          <dd id="rays">—</dd>
+          <dt>GPU passes</dt>
+          <dd id="gpu-time">—</dd>
+        </dl>
+        <button id="download" class="outline">
+          <svg><use href="#save-icon" /></svg>Save frame
+        </button>
+      </section>
+      <section id="scenes" class="panel" aria-label="Choose a scene" hidden></section>
+    </main>
+
+    <footer>
+      <button id="scene" aria-expanded="false" aria-controls="scenes">
+        <img id="thumbnail" alt="" width="68" height="46" src="assets/atrium-full.jpg" />
+        <span><small>Scene</small><strong id="scene-name">The Atrium</strong></span>
+        <svg class="up"><use href="#chevron-icon" /></svg>
+      </button>
+      <div id="still-controls" hidden>
+        <p>Rendered stills · WebGPU required for live controls</p>
+        <button class="outline" id="retry">Retry WebGPU</button>
+      </div>
+      <div id="light-controls">
+        <button
+          class="icon"
+          id="play"
+          title="Animate light (Space)"
+          aria-label="Animate light"
+          aria-pressed="false"
+        >
+          <svg><use href="#play-icon" /></svg>
+        </button>
+        <label class="range"
+          ><span
+            ><svg><use href="#sun-icon" /></svg><span id="source-label">Sun angle</span></span
+          ><output for="angle"></output>
+          <input type="range" id="angle" min="-120" max="120" value="-69" />
+        </label>
+        <label class="range"
+          ><span
+            ><svg><use href="#exposure-icon" /></svg>Exposure</span
+          ><output for="exposure"></output>
+          <input type="range" id="exposure" min="-2" max="2" value="0" step=".05" />
+        </label>
+      </div>
+      <div id="camera-controls">
+        <button
+          class="icon"
+          id="animate-object"
+          aria-pressed="false"
+          title="Animate sculpture (M)"
+          aria-label="Animate sculpture"
+        >
+          <svg><use href="#orbit-icon" /></svg>
+        </button>
+        <div class="views" role="group" aria-label="Camera presets">
+          <button id="previous-camera" class="icon" title="Previous camera" aria-label="Previous camera">
+            <svg class="left"><use href="#chevron-icon" /></svg>
+          </button>
+          <span
+            ><svg><use href="#camera-icon" /></svg><span id="view-number">1 / 3</span></span
+          >
+          <button id="next-camera" class="icon" title="Next camera" aria-label="Next camera">
+            <svg><use href="#chevron-icon" /></svg>
+          </button>
+        </div>
+        <button class="icon" id="reset" title="Reset scene (R)" aria-label="Reset scene">
+          <svg><use href="#reset-icon" /></svg>
+        </button>
+      </div>
+    </footer>
+    <script type="module" src="lab.js"></script>
+  </body>
+</html>

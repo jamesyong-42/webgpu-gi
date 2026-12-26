@@ -1,153 +1,467 @@
-const $ = selector => document.querySelector(selector);
-const canvas = $('canvas'), divider = $('aside');
-let yaw, pitch, distance, frame, mode = 1, split = .5;
-function reset() {
-  yaw = -.075; pitch = .11; distance = 7.5; frame = 0;
-  $('#angle').value = -68;
-  $('#exposure').value = 108;
+import { createRenderer, profiles } from './src/renderer.js';
+import { scenes, initialState, lightAt } from './src/scenes.js';
+import { bindCamera, constrain, interpolate } from './src/camera.js';
+import { clamp } from './src/math.js';
+import { saveFrame } from './src/save.js';
+
+const $ = (id) => document.getElementById(id);
+const canvas = document.querySelector('canvas');
+const query = new URLSearchParams(location.search);
+const modeNames = ['direct', 'full', 'indirect', 'compare'];
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let scene = scenes.find((s) => s.id === query.get('scene')) ?? scenes[0];
+let state = initialState(scene);
+let preset = 0,
+  tween = null,
+  playing = false,
+  direction = 1,
+  lastTick = 0;
+let animatedSource = 0;
+let moving = false,
+  motionDirection = 1;
+let renderer,
+  profile,
+  fallback = false,
+  software = false,
+  loading = true;
+let scheduled = false,
+  rendering = false,
+  dirty = false,
+  revision = 0;
+let rateStart = 0,
+  rateCount = 0;
+const buttons = [...document.querySelectorAll('[data-mode]')];
+const source = $('angle'),
+  exposure = $('exposure');
+const stage = $('stage'),
+  divider = $('divider');
+const night = () => scene.id === 'nocturne';
+const hideHelp = () => ($('help').style.opacity = '0');
+
+function notify(text) {
+  $('message').textContent = text;
+  $('message').hidden = !text;
 }
-reset();
-$('#reset').onclick = reset;
-$('#angle').oninput = () => { frame = 0; };
-for (const button of document.querySelectorAll('[data-mode]')) {
-  button.onclick = () => {
-    mode = Number(button.dataset.mode);
-    divider.hidden = mode !== 3;
-    for (const b of $('nav').children) b.setAttribute('aria-pressed', b === button);
-  };
+function status(text, live = false) {
+  $('status').lastElementChild.textContent = text;
+  $('status').classList.toggle('live', live);
 }
-const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-for (const el of [canvas, divider]) {
-  el.onpointerdown = e => el.setPointerCapture(e.pointerId);
-  el.onpointermove = e => {
-    if (!el.hasPointerCapture(e.pointerId)) return;
-    if (el === divider) {
-      split = clamp((e.clientX - canvas.getBoundingClientRect().left)/canvas.clientWidth,.03,.97);
-      divider.style.left = split*100 + '%';
-    } else {
-      yaw = clamp(yaw - e.movementX*.004, -.46, .46);
-      pitch = clamp(pitch + e.movementY*.004, -.22, .32);
-    }
-  };
+function showMenu(id) {
+  for (const panel of ['settings', 'scenes']) {
+    $(panel).hidden = id !== panel;
+    $(panel === 'scenes' ? 'scene' : 'settings-toggle').setAttribute('aria-expanded', id === panel);
+  }
 }
-canvas.onwheel = e => {
-  e.preventDefault();
-  distance = clamp(distance + e.deltaY*.006, 4.7, 9);
+function toggleMenu(id) {
+  showMenu($(id).hidden ? id : null);
+}
+$('scene').onclick = () => toggleMenu('scenes');
+$('settings-toggle').onclick = $('status').onclick = () => toggleMenu('settings');
+$('close-settings').onclick = () => {
+  showMenu(null);
+  $('settings-toggle').focus();
+};
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('.panel,#settings-toggle,#status,#scene')) showMenu(null);
+});
+
+function imagePath(scene, mode = 'full') {
+  return 'assets/' + scene.id + '-' + mode + '.jpg';
+}
+function preview() {
+  $('still-main').src = imagePath(scene, state.mode === 3 ? 'full' : modeNames[state.mode]);
+  $('still-left').hidden = state.mode !== 3;
+  if (state.mode === 3) $('still-left').src = imagePath(scene, 'direct');
+  $('thumbnail').src = imagePath(scene);
+}
+function showStills(error) {
+  if (fallback) return;
+  console.warn(error);
+  fallback = true;
+  loading = false;
+  playing = false;
+  moving = false;
+  canvas.classList.remove('ready');
+  canvas.hidden = true;
+  $('still').hidden = false;
+  $('help').hidden = true;
+  showMenu(null);
+  for (const id of ['settings-toggle', 'light-controls', 'camera-controls']) $(id).hidden = true;
+  $('still-controls').hidden = false;
+  $('retry').onclick = () => location.reload();
+  $('status').onclick = null;
+  $('status').disabled = true;
+  $('adapter').textContent = 'Unavailable';
+  $('status').title = String(error.message || error);
+  notify('');
+  status('Stills');
+  preview();
+}
+function synchronizeSplit(pct) {
+  state.split = clamp(pct, 4, 96) / 100;
+  document.documentElement.style.setProperty('--split', state.split * 100 + '%');
+  divider.setAttribute('aria-valuenow', Math.round(state.split * 100));
+  invalidate();
+}
+function selectMode(mode) {
+  state.mode = mode;
+  for (const b of buttons) b.setAttribute('aria-pressed', Number(b.dataset.mode) === mode);
+  $('comparison').hidden = mode !== 3;
+  if (mode === 3) hideHelp();
+  if (fallback || loading) preview();
+  invalidate();
+}
+for (const b of buttons) b.onclick = () => selectMode(Number(b.dataset.mode));
+divider.onpointerdown = (e) => divider.setPointerCapture(e.pointerId);
+divider.onpointermove = (e) => {
+  if (!divider.hasPointerCapture(e.pointerId)) return;
+  synchronizeSplit((100 * (e.clientX - stage.getBoundingClientRect().left)) / stage.clientWidth);
+};
+divider.onkeydown = (e) => {
+  const pct = { ArrowLeft: state.split * 100 - 2, ArrowRight: state.split * 100 + 2, Home: 4, End: 96 }[
+    e.key
+  ];
+  if (pct !== undefined) {
+    e.preventDefault();
+    synchronizeSplit(pct);
+  }
+};
+divider.ondblclick = () => synchronizeSplit(50);
+
+function label(input, value) {
+  input.previousElementSibling.textContent = value;
+  input.style.setProperty('--pct', (100 * (+input.value - +input.min)) / (+input.max - +input.min) + '%');
+}
+function updateLabels() {
+  label(source, night() ? (+source.value).toFixed(2) + '×' : Math.round(source.value) + '°');
+  label(exposure, (+exposure.value > 0 ? '+' : '') + (+exposure.value).toFixed(2) + ' EV');
+  label($('elevation'), $('elevation').value + '°');
+  label($('sky'), (+$('sky').value).toFixed(2));
+  label(
+    $('motion'),
+    scene.motion.angle
+      ? Math.round(360 * state.motion) + '°'
+      : (scene.motion.translation[1] * state.motion).toFixed(2) + ' m'
+  );
+}
+function adjustLight() {
+  const light = { ...state.lighting };
+  if (night()) light.emission = +source.value;
+  else light.angle = +source.value;
+  light.elevation = +$('elevation').value;
+  light.sky = +$('sky').value;
+  state.lighting = lightAt(light);
+  state.exposure = scene.exposure * 2 ** Number(exposure.value);
+  updateLabels();
+  invalidate();
+}
+function play(on) {
+  if (fallback) return;
+  playing = on;
+  animatedSource = +source.value;
+  lastTick = 0;
+  $('play').setAttribute('aria-pressed', on);
+  $('play').setAttribute('aria-label', on ? 'Pause light' : 'Animate light');
+  $('play')
+    .querySelector('use')
+    .setAttribute('href', on ? '#pause-icon' : '#play-icon');
+  if (on) {
+    hideHelp();
+    invalidate();
+  }
+}
+function animateObject(on) {
+  if (fallback) return;
+  moving = on;
+  lastTick = 0;
+  $('animate-object').setAttribute('aria-pressed', on);
+  $('animate-object').setAttribute('aria-label', on ? 'Pause sculpture' : 'Animate sculpture');
+  if (on) {
+    hideHelp();
+    invalidate();
+  }
+}
+$('animate-object').onclick = () => animateObject(!moving);
+$('motion').oninput = (e) => {
+  animateObject(false);
+  state.motion = +e.target.value;
+  updateLabels();
+  invalidate();
+};
+source.oninput = () => {
+  play(false);
+  adjustLight();
+};
+exposure.oninput = $('elevation').oninput = $('sky').oninput = adjustLight;
+$('play').onclick = () => play(!playing);
+$('reflections').onchange = (e) => {
+  state.reflections = e.target.checked;
+  invalidate();
+};
+$('bloom').onchange = (e) => {
+  state.glow = e.target.checked ? scene.glow : 0;
+  invalidate();
+};
+$('haze').onchange = (e) => {
+  state.haze = e.target.checked ? scene.haze : 0;
+  invalidate();
+};
+$('download').onclick = async () => {
+  if (!renderer?.drawCount || loading || fallback) return;
+  try {
+    await saveFrame(renderer, 'solstice-' + scene.id + '-' + modeNames[state.mode]);
+  } catch (error) {
+    notify('Frame export failed. ' + error.message);
+  }
 };
 
-// Face mask order is -X,+X,-Y,+Y,-Z,+Z. Skip inaccessible wall faces.
-const scene = [];
-const stone = [.74,.69,.6];
-function box(center, half, color=stone, mask=63) {
-  scene.push(...center,mask,...half,0,...color,0);
+function chooseCamera(i, animate = true) {
+  if (fallback) return;
+  preset = (i + scene.cameras.length) % scene.cameras.length;
+  const end = structuredClone(scene.cameras[preset]);
+  if (animate && !reducedMotion.matches && !software) {
+    tween = { start: state.camera, end, time: performance.now() };
+  } else {
+    tween = null;
+    state.camera = end;
+  }
+  $('view-number').textContent = preset + 1 + ' / ' + scene.cameras.length;
+  invalidate();
 }
-box([0,-.1,0],[4,.1,4],stone,8);
-box([0,2.5,-4.1],[4,2.5,.1],stone,32);
-box([-4.1,2.5,0],[.1,2.5,4],[.82,.115,.043],2);
-box([4.1,2.5,0],[.1,2.5,4],[.026,.45,.48],1);
-box([0,5.1,-3.5],[4,.1,.5]);
-box([0,5.1,2.55],[4,.1,1.45]);
-for(let x=-3.7;x<4;x+=1.48) box([x,5.1,-.95],[.19,.1,2.05]);
-box([.94,.47,-.25],[1,.47,1],[.51,.54,.56]);
-box([-1.55,1.35,-1.3],[.72,1.35,.75],[.83,.79,.69]);
-box([-1.8,.37,.54],[.86,.37,.8],[.72,.105,.034]);
-box([2.8,1.76,-2.95],[.41,1.76,1.05],[.03,.4,.42]);
+$('previous-camera').onclick = () => chooseCamera(preset - 1);
+$('next-camera').onclick = () => chooseCamera(preset + 1);
+canvas.ondblclick = () => chooseCamera(preset);
+bindCamera(canvas, (x, y, zoom) => {
+  hideHelp();
+  tween = null;
+  const c = state.camera;
+  state.camera = constrain({ ...c, yaw: c.yaw + x, pitch: c.pitch + y, radius: c.radius * zoom }, scene);
+  invalidate();
+});
 
-function fail(error) {
-  console.error(error);
-  $('#error').textContent = error.message || String(error);
-  $('output').textContent = 'Rendering unavailable';
+function chooseScene(next) {
+  const { mode, split } = state;
+  const changed = scene !== next;
+  play(false);
+  animateObject(false);
+  showMenu(null);
+  scene = next;
+  state = { ...initialState(scene), mode, split };
+  $('scene-name').textContent = scene.name;
+  $('motion-name').textContent = scene.motion.angle ? 'Rotation' : 'Sphere lift';
+  $('motion').value = 0;
+  $('source-label').textContent = night() ? 'Emission' : 'Sun angle';
+  $('sky-label').hidden = $('elevation-label').hidden = night();
+  $('haze-label').hidden = !scene.haze;
+  Object.assign(
+    source,
+    night()
+      ? { min: 0, max: 2.5, step: 0.01, value: 1 }
+      : { min: -120, max: 120, step: 0.1, value: scene.light.angle }
+  );
+  $('elevation').value = scene.light.elevation;
+  $('sky').value = scene.light.sky;
+  exposure.value = 0;
+  $('reflections').checked = true;
+  $('bloom').checked = scene.glow > 0;
+  $('haze').checked = scene.haze > 0;
+  updateLabels();
+  chooseCamera(0, false);
+  for (const b of $('scenes').children) b.setAttribute('aria-pressed', b.dataset.id === scene.id);
+  if (changed && !fallback) {
+    loading = true;
+    canvas.classList.remove('ready');
+    $('still').hidden = false;
+    notify('Building surface cache…');
+  }
+  preview();
+  invalidate();
 }
+for (const item of scenes) {
+  const b = document.createElement('button');
+  const img = new Image(74, 48);
+  img.alt = '';
+  img.src = imagePath(item);
+  b.append(img, item.name);
+  b.dataset.id = item.id;
+  b.onclick = () => chooseScene(item);
+  $('scenes').append(b);
+}
+$('reset').onclick = () => {
+  chooseScene(scene);
+  selectMode(1);
+  synchronizeSplit(50);
+};
+
+function selectProfile() {
+  const key = $('quality').value;
+  profile = profiles[key];
+  if (software && key === 'eco') {
+    profile = { ...profile, density: 3, batches: 6, shadow: 768, pixels: 110000 };
+  }
+  $('haze').disabled = !profile.haze;
+  invalidate();
+}
+$('quality').onchange = selectProfile;
+function invalidate() {
+  dirty = true;
+  revision++;
+  if (!renderer || rendering || scheduled || document.hidden || fallback) return;
+  scheduled = true;
+  requestAnimationFrame((t) => draw(t).catch(showStills));
+}
+function tick(now) {
+  const dt = lastTick ? Math.min(0.12, (now - lastTick) / 1000) : 0.016;
+  if (moving) {
+    if (scene.motion.angle) state.motion = (state.motion + dt / 18) % 1;
+    else {
+      const value = state.motion + dt * motionDirection * 0.35;
+      if (value >= 1 || value <= 0) motionDirection *= -1;
+      state.motion = clamp(value, 0, 1);
+    }
+    $('motion').value = state.motion;
+    updateLabels();
+  }
+  if (playing) {
+    const v = animatedSource + direction * dt * (night() ? 0.65 : 20);
+    if (v <= +source.min || v >= +source.max) direction *= -1;
+    animatedSource = clamp(v, +source.min, +source.max);
+    source.value = animatedSource;
+    adjustLight();
+  }
+  lastTick = now;
+  if (tween) {
+    const t = clamp((now - tween.time) / 650, 0, 1);
+    state.camera = interpolate(tween.start, tween.end, t);
+    if (t === 1) tween = null;
+  }
+}
+async function draw(now) {
+  scheduled = false;
+  if (document.hidden || fallback) return;
+  rendering = true;
+  tick(now);
+  dirty = false;
+  const request = revision;
+  if (renderer.scene !== scene || renderer.profile !== profile) {
+    renderer.setScene(scene, profile);
+    $('texels').textContent = renderer.atlas.texels.toLocaleString('en-US');
+    rateCount = 0;
+  }
+  const w = stage.clientWidth,
+    h = stage.clientHeight;
+  const scale = Math.min(
+    devicePixelRatio,
+    Math.sqrt(profile.pixels / (w * h)),
+    renderer.device.limits.maxTextureDimension2D / Math.max(w, h)
+  );
+  const width = Math.max(1, Math.round(w * scale)),
+    height = Math.max(1, Math.round(h * scale));
+  renderer.resize(width, height);
+  const camera = { ...state.camera };
+  const fit = Math.max(1, Math.min(1.55, (1.04 * h) / w));
+  camera.fov = (2 * Math.atan(Math.tan((camera.fov * Math.PI) / 360) * fit) * 180) / Math.PI;
+  const submitted = renderer.draw({ ...state, camera });
+  if (submitted) {
+    await renderer.device.queue.onSubmittedWorkDone();
+    if (request === revision && !fallback) {
+      if (loading) {
+        loading = false;
+        canvas.classList.add('ready');
+        notify('');
+        setTimeout(() => {
+          if (!loading && !fallback) $('still').hidden = true;
+        }, 520);
+        setTimeout(hideHelp, 5800);
+      }
+      canvas.dataset.frame = renderer.drawCount;
+      canvas.dataset.samples = renderer.viewSamples;
+      canvas.dataset.age = renderer.age;
+      canvas.dataset.scene = scene.id;
+      canvas.dataset.mode = state.mode;
+      canvas.dataset.links = renderer.active;
+      canvas.dataset.idle = renderer.idle;
+      $('resolution').textContent = width + ' × ' + height;
+      $('rays').textContent = renderer.active * 4 + ' / ' + renderer.batches * 4;
+      const t = performance.now();
+      if (!rateCount) rateStart = now;
+      rateCount++;
+      if (renderer.idle && !playing && !tween) {
+        status('Ready', true);
+        rateCount = 0;
+      } else if (t - rateStart > 500) {
+        status(
+          Math.max(0.1, (rateCount * 1000) / (t - rateStart)).toFixed(software ? 1 : 0) + ' FPS',
+          true
+        );
+        rateCount = 0;
+      } else if (!canvas.dataset.status) {
+        status('Live', true);
+        canvas.dataset.status = 'live';
+      }
+    }
+  }
+  rendering = false;
+  if (dirty || !renderer.idle || playing || moving || tween) invalidate();
+}
+
+new ResizeObserver(invalidate).observe(stage);
+document.addEventListener('visibilitychange', invalidate);
+async function fullscreen() {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch {
+    notify('Fullscreen is unavailable in this window.');
+  }
+}
+$('fullscreen').hidden = !document.fullscreenEnabled;
+$('fullscreen').onclick = fullscreen;
+document.addEventListener('fullscreenchange', () => {
+  const full = !!document.fullscreenElement;
+  $('fullscreen')
+    .querySelector('use')
+    .setAttribute('href', full ? '#collapse-icon' : '#expand-icon');
+  $('fullscreen').setAttribute('aria-label', full ? 'Exit fullscreen' : 'Enter fullscreen');
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') showMenu(null);
+  if (e.ctrlKey || e.altKey || e.metaKey || e.target.matches('input,select')) return;
+  if (['1', '2', '3', '4'].includes(e.key)) selectMode([1, 0, 2, 3][+e.key - 1]);
+  if (e.key === 'm') animateObject(!moving);
+  if (e.key === 'r') $('reset').click();
+  if (e.key === 'f' && document.fullscreenEnabled) fullscreen();
+  if (e.key === ' ' && !e.target.closest('button')) {
+    e.preventDefault();
+    if (!e.repeat) play(!playing);
+  }
+});
+
 async function start() {
-  const adapter = await navigator.gpu?.requestAdapter();
-  if (!adapter) throw Error('WebGPU unavailable. Try a current browser with GPU acceleration enabled.');
-  const device = await adapter.requestDevice();
-  device.lost.then(info => fail(Error('GPU device lost. Reload to restart. '+info.message)));
-  device.onuncapturederror = e => fail(e.error);
-  const context = canvas.getContext('webgpu');
-  const format = navigator.gpu.getPreferredCanvasFormat();
-  context.configure({device,format,alphaMode:'opaque',
-    usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_SRC});
-  const module = device.createShaderModule({code:await (await fetch('light.wgsl')).text()});
-  const errors = (await module.getCompilationInfo()).messages.filter(m=>m.type==='error');
-  if(errors.length) throw Error(errors.map(m=>m.lineNum+' '+m.message).join('\n'));
-  const [compute,render] = await Promise.all([
-    device.createComputePipelineAsync({layout:'auto',compute:{module,entryPoint:'update'}}),
-    device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'vs'},
-      fragment:{module,entryPoint:'fs',targets:[{format}]}})
-  ]);
-  const params = device.createBuffer({size:64,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
-  const geometry = device.createBuffer({size:scene.length*4,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
-  device.queue.writeBuffer(geometry,0,new Float32Array(scene));
-  const sampler = device.createSampler({minFilter:'linear',magFilter:'linear'});
-  const size = [48*6,48*scene.length/12];
-  const atlas = [0,1].map(()=>device.createTexture({size,format:'rgba16float',
-    usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.STORAGE_BINDING}).createView());
-  function group(pipeline,read,write) {
-    const resources = [{buffer:params},{buffer:geometry},read,sampler];
-    const entries=resources.map((resource,binding)=>({resource,binding}));
-    if(write) entries.push({binding:4,resource:write});
-    else entries.push({binding:5,resource:screenHistory.createView()});
-    return device.createBindGroup({layout:pipeline.getBindGroupLayout(0),
-      entries});
-  }
-  const updates = atlas.map((src,i)=>group(compute,src,atlas[1-i]));
-  let screenHistory, draws, previousView, samples=0;
-  // Eight stratified subpixel positions, reused only for a stationary view.
-  const jitter=[[1,-3],[-1,3],[5,1],[-3,-5],[-5,5],[-7,-1],[3,7],[7,-7]];
-  let index=0,last=performance.now(),count=0;
-  async function draw() {
-    const aspect=canvas.clientWidth/canvas.clientHeight;
-    const width=Math.min(1440,Math.round(canvas.clientWidth*devicePixelRatio));
-    if(canvas.width!==width || canvas.height!==Math.round(width/aspect)){
-      canvas.width=width;canvas.height=Math.round(width/aspect);
-    }
-    if(!screenHistory || screenHistory.width!==canvas.width || screenHistory.height!==canvas.height){
-      screenHistory?.destroy();
-      screenHistory=device.createTexture({size:[canvas.width,canvas.height],format,
-        usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
-      draws=atlas.map(src=>group(render,src));
-      samples=0;
-    }
-    const viewKey=[yaw,pitch,distance,mode,split,$("#exposure").value,canvas.width,canvas.height].join(",");
-    if(frame===0 || previousView!==viewKey) samples=0;
-    if(frame>=192 && samples>=8){
-      $("output").textContent="CONVERGED · 768 RAYS / TEXEL";
-      last=performance.now();count=0;
-      requestAnimationFrame(()=>draw().catch(fail));
-      return;
-    }
-    previousView=viewKey;
-    device.queue.writeBuffer(params,0,new Float32Array([
-      ...jitter[samples%8].map(v=>v/16),Math.min(samples,7),0,
-      yaw,pitch,distance,aspect,$('#angle').value/100,1,frame,$('#exposure').value/100,
-      mode===3?split:0,mode===3?1:mode,canvas.width,canvas.height
-    ]));
-    const encoder=device.createCommandEncoder();
-    if(frame<192){
-      const pass=encoder.beginComputePass();
-      pass.setPipeline(compute);pass.setBindGroup(0,updates[index]);
-      pass.dispatchWorkgroups(size[0]/8,size[1]/8);pass.end();
-      index=1-index;frame++;
-    }
-    const target=context.getCurrentTexture();
-    const pass=encoder.beginRenderPass({colorAttachments:[{view:target.createView(),
-      loadOp:'clear',storeOp:'store'}]});
-    pass.setPipeline(render);pass.setBindGroup(0,draws[index]);pass.draw(3);pass.end();
-    encoder.copyTextureToTexture({texture:target},{texture:screenHistory},[canvas.width,canvas.height]);
-    samples++;
-    device.queue.submit([encoder.finish()]);
-    await device.queue.onSubmittedWorkDone();
-    canvas.dataset.samples=samples;
-    canvas.dataset.frame=frame;
-    const now=performance.now();
-    count++;
-    if(now-last>500){
-      $('output').textContent=Math.round(count*1000/(now-last))+' FPS · '+frame*4+' RAYS / TEXEL';
-      last=now;count=0;
-    }
-    requestAnimationFrame(()=>draw().catch(fail));
-  }
-  await draw();
+  chooseScene(scene);
+  const mode = modeNames.indexOf(query.get('mode'));
+  selectMode(mode < 0 ? 1 : mode);
+  renderer = await createRenderer(canvas, {
+    onError: showStills,
+    onTiming: (times) => {
+      const ms = Object.values(times).reduce((a, b) => a + b, 0);
+      $('gpu-time').textContent = ms.toFixed(2) + ' ms';
+      $('gpu-time').title = Object.entries(times)
+        .map(([name, t]) => name + ' ' + t.toFixed(2) + ' ms')
+        .join('\n');
+    },
+  });
+  const info = renderer.adapterInfo;
+  software =
+    !!info?.isFallbackAdapter ||
+    /swiftshader|llvmpipe/i.test([info?.description, info?.architecture].join(' '));
+  $('adapter').textContent = software ? 'Software' : info?.vendor || 'WebGPU';
+  const quality = query.get('quality');
+  $('quality').value = Object.hasOwn(profiles, quality)
+    ? quality
+    : software || innerWidth < 700
+      ? 'eco'
+      : 'balanced';
+  selectProfile();
 }
-start().catch(fail);
+start().catch(showStills);

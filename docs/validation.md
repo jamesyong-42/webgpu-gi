@@ -1,0 +1,64 @@
+# Checking the renderer
+
+## Reproduce
+
+Use Node.js 20+ and the lockfile. On Linux, install the Chromium system dependencies if Playwright reports missing shared libraries.
+
+```sh
+npm ci
+npx playwright install chromium --only-shell
+npm test
+npm run test:gpu
+npm run test:stills
+```
+
+The CPU tests cover geometry, transforms, atlas packing and dispatch coverage, BVH traversal indices and refits, and camera constraints. The browser tests start a temporary loopback server, compile the production WGSL in Playwright's Chromium headless shell, render to a native WebGPU canvas, read linear atlas values and inspect presented pixels. SwiftShader is the default adapter. The stills test explicitly disables WebGPU and checks all nine images at desktop and mobile viewport sizes.
+
+## Analytic references
+
+[transport.mjs](../test/transport.mjs) reads RGBA16F **before** display filtering, exposure, bloom and tone mapping. All values below are linear irradiance divided by π. The first checks use replacement sweeps to isolate the transport operator. A separate check uses the shipped temporal mixing policy and stopping rule.
+
+### Uniform closed enclosure
+
+Six inward-facing surfaces have emission (0.5, 0.125, 0.5625) and reflectance (0.5, 0.75, 0.25). Every ray should hit a surface of equal outgoing radiance. For emission e and albedo ρ, the exact recurrence is H₀ = 0, Hₖ₊₁ = e + ρHₖ. The solution after k full updates is e(1 − ρᵏ)/(1 − ρ). The limiting RGB value is (1, 0.5, 0.75).
+
+Measured maximum absolute channel errors on SwiftShader were zero at updates 1, 2 and 4, and 0.000116 at update 16. The shipped temporal schedule with 32 batches had 0.006104 maximum absolute error relative to equilibrium at its stop point. Turning all emitters off cleared the cache in one update. A second enclosure uses alternating wall colors and per-wall emission (1 − ρ)H*, yielding the same prescribed equilibrium.
+
+### Parallel panel
+
+The receiver samples a unit-radiance, downward-facing square with side 2 located one unit above the biased ray origin. The analytic contribution is the integral of d² / (π(d² + x² + y²)²) over the panel, with d the perpendicular distance. The test evaluates the closed-form corner integral for **each** of 256 receiver positions, then averages them. Each receiver uses 128 unique directions. Repeated uses of the same link are counted once.
+
+| Occlusion | Reference | Measured mean |
+| --- | ---: | ---: |
+| None | 0.548310 | 0.548615 |
+| Half | 0.274155 | 0.273346 |
+| Full | 0 | 0 |
+| Full blocker moved out of the way | 0.548310 | 0.548035 |
+| Blocker returned | 0 | 0 |
+
+The analytic tests cover specific diffuse transport cases. They do not bound errors in every scene, reflection or material.
+
+## Measure performance
+
+```sh
+npm run benchmark
+HARDWARE=1 SCENE=atrium QUALITY=balanced WIDTH=1280 HEIGHT=720 SAMPLES=120 npm run benchmark
+```
+
+The hardware option uses the browser's chosen adapter and rejects a reported software adapter. Set `CHROME` to override the executable. On a machine with headless GPU restrictions, open the app in a hardware-accelerated browser and inspect **Renderer → GPU passes**. Hover the value for the latest timing breakdown. Timestamp queries are optional.
+
+The benchmark waits for each submission to finish. It records cold frame costs through the first idle point, then changes only the camera, light, or geometry. Each phase skips two initial frames. It reports median and nearest-rank p95 wall time plus per-pass timestamps where supported. Pass times exclude CPU work and browser presentation. Wall time includes submission and queue completion. The UI stops submitting when idle, so an idle FPS number would be misleading.
+
+Illustrative software run using Chromium on a four-core cloud workspace, Color Study at 320 × 180, Performance profile, 13,248 active texels, 48 cached endpoints per texel and 16 measured frames per phase.
+
+| Phase | Median completed frame | p95 completed frame | Visibility tracing |
+| --- | ---: | ---: | --- |
+| Orbit | 147.9 ms | 171.3 ms | Skipped |
+| Relight | 190.4 ms | 263.2 ms | Skipped |
+| Move sculpture | 439.9 ms | 707.2 ms | Rebuilt |
+
+SwiftShader executes these shaders on the CPU. These results verify which passes run and show the cost on this host. Hardware frame rates have not been measured.
+
+## Regenerate the gallery
+
+`npm run capture` settles each lighting cache, renders each mode and writes the nine JPEGs in `assets/`. The capture script uses the native canvas with the Balanced profile, 1440 × 810 and ten display samples by default. Set `SCENE=atrium` to capture a single scene. A software run can take several minutes.

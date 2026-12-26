@@ -1,22 +1,73 @@
-# Solstice · WebGPU light lab
+# Solstice · WebGPU global illumination
 
-Run `python3 -m http.server 3000` here and open http://localhost:3000 in a WebGPU browser. No bundler, runtime dependencies or downloaded assets. Drag the gallery to orbit, scroll to zoom and move the sun to rebuild illumination. Compare divides the view at a draggable boundary. Direct shows only the directional sun on geometry. Indirect includes sky illumination and reflected light. Visible sky and mirror paths are shared between modes.
+Move the sun through a sculpture court. Watch a red wall tint a white pedestal. Turn the lights down in a mirrored corridor. Solstice is a small real-time renderer built with JavaScript, WebGPU and WGSL.
 
-![Software WebGPU capture](gallery.png)
+![Sunlight on a red trefoil above a reflecting pool](assets/atrium-full.jpg)
 
-## Renderer
+The renderer computes diffuse light in world space. It keeps the endpoints of visibility rays separate from their radiance. A light edit can reuse the paths. A moving object changes those paths, so the renderer refits the acceleration structure and traces fresh samples. A camera orbit can reuse the entire diffuse solution, including light from objects outside the frame.
 
-- The scene in lab.js uses 16 boxes and a mirror sphere. Analytic intersections give rays the same access to visible and off-camera surfaces. The camera and reflected rays evaluate hard sun shadows at display resolution.
-- A WGSL compute pass maintains two RGBA16F atlases. Each planar face reserves a 48 × 48 slot. The active rectangle scales with face dimensions, rounded up to whole 8 × 8 workgroups. This scene uses 24,448 active texels, down from 175,104 at uniform resolution. That reduces diffuse rays from 700,416 to 97,792 per update. This count excludes shadow and mirror rays and does not measure GPU time or change allocated atlas memory. Hidden room faces are masked. Four cosine-weighted rays per active texel estimate diffuse irradiance divided by π each update. At a hit, the shader multiplies the secondary material by visible sun plus the preceding atlas's diffuse estimate. A miss samples the sky. The mirror can redirect a path once.
-- The first update ignores earlier radiance. Later updates propagate multiple bounces, with a running mean transitioning to an exponential average at 96 updates. The static scene stops tracing diffuse rays at 192 updates. Orbit and exposure edits preserve history. Sun edits invalidate it. The display pass filters within face boundaries, applies albedo and tone maps in linear light before gamma encoding.
-- See [Lumen notes](docs/lumen.md) and [GI research](docs/gi.md) for sources and alternative approaches.
+## Run
 
-- Eight stratified subpixel offsets smooth stationary edges. A separate screen history accumulates tone-mapped samples in linear color, transitioning to a 1/8 moving average. View changes clear screen history while retaining world-space GI. Once both histories have settled the renderer stops submitting GPU work until the view changes.
+Use Node.js 20 or later and a WebGPU browser.
 
-## Testing
+```sh
+git clone https://github.com/jamesyong-42/webgpu-gi.git
+cd webgpu-gi
+npm run dev
+```
 
-With the server running, install Playwright locally with `npm install --no-save playwright` and run `node smoke.cjs`. Set CHROME to your Chromium binary if it differs from /usr/bin/chromium. This local Linux test launches a disposable browser without the Chromium sandbox. Use only on trusted local code. It runs the actual compute and render shaders on SwiftShader, substituting an offscreen attachment with CPU readback for the browser swapchain. It writes gallery.png, compares mean RGB values for all four modes and checks independent camera and sun invalidation. This checks gross lighting behavior, not physical accuracy or native presentation.
+Open [localhost:3000](http://localhost:3000). The app has no runtime dependencies or build step. A static server such as `python3 -m http.server 3000` also works. WebGPU needs localhost or HTTPS. Opening the HTML directly from disk will block shader loading.
 
-## Limits
+A browser without WebGPU shows **Stills**, with the same scenes and lighting comparisons captured from the renderer. Live light, camera and object controls require a WebGPU adapter.
 
-This is a small static scene experiment. It has no triangle acceleration structure, dynamic object tracking or rough specular transport. Cost per ray scales linearly with box count. Fixed tile resolution and filtering soften contact shadows and may leak across thin occluders. Rapidly moving the sun restarts sampling and can show noise. For performance evaluation record adapter, resolution and FPS separately during the first 192 updates and after convergence. Software readback timing is unsuitable for predicting interactive hardware performance.
+## Explore the light
+
+| Scene | Try this |
+| --- | --- |
+| The Atrium | Animate the sun and rotate the red sculpture. Watch the shadow on the plinth and the reflection in the pool. |
+| Color Study | Choose **Compare** and drag the divider across the white surfaces. Orbit until the red wall leaves the frame and check its reflected light. |
+| After Hours | Reduce **Emission** to zero. The corridor loses the warm and cool illumination from its emissive strips. |
+
+| Direct | Full GI | Indirect diffuse |
+| --- | --- | --- |
+| ![Color Study, direct](assets/cornell-direct.jpg) | ![Color Study, full](assets/cornell-full.jpg) | ![Color Study, indirect](assets/cornell-indirect.jpg) |
+| ![After Hours, direct](assets/nocturne-direct.jpg) | ![After Hours, full](assets/nocturne-full.jpg) | ![After Hours, indirect](assets/nocturne-indirect.jpg) |
+
+Drag to orbit and scroll or pinch to zoom. Double-click to restore the current camera. The arrows next to the camera icon switch viewpoints. Renderer settings include quality, object pose, reflections, bloom, timing information and lossless PNG export.
+
+| Shortcut | Action |
+| --- | --- |
+| 1 · 2 · 3 · 4 | Full GI · direct · indirect · compare |
+| Space | Animate or pause the light |
+| M | Animate or pause the sculpture |
+| R · F | Reset scene · fullscreen |
+| Arrow keys · + · − | Orbit and zoom when the canvas has focus |
+| Left · right | Adjust the focused comparison divider |
+
+Use query parameters to open a specific view, for example [Color Study with the divider](http://localhost:3000/?scene=cornell&mode=compare&quality=balanced). The scene IDs are `atrium`, `cornell` and `nocturne`. View names are `full`, `direct`, `indirect` and `compare`. Quality names are `eco`, `balanced` and `fine`.
+
+## Rendering
+
+1. Rasterize a sun shadow map and inject direct radiance and emission into a surface atlas.
+2. Trace cosine-weighted rays through a threaded bounding volume hierarchy in a WebGPU compute pass. Each static connection fits in four bytes.
+3. Iterate diffuse light transport in two alternating HDR atlases. Keep the world-space result independent of both camera and exposure.
+4. Rasterize visible surfaces into a reverse-Z depth buffer and normal/object buffer. Shade each visible pixel once, including GGX highlights, a traced reflection on polished materials and short-range contact occlusion.
+5. Integrate sunlight through haze, filter bloom and accumulate subpixel samples. Stop submitting GPU work when the image has settled.
+
+See [the implementation notes](docs/renderer.md), [validation and performance](docs/validation.md), [Lumen research](docs/lumen.md) and [other GI research](docs/gi.md).
+
+### Scope
+
+Solstice uses an original technique inspired by surface caching in Lumen and precomputed radiance transfer. It targets curated scenes made from analytic solids. It has no general triangle importer or hardware ray tracing dependency. Glossy reflections use one sharp secondary ray. The curved sculpture uses a smooth raster mesh and short cylinders for ray queries. Fast motion can expose noise, fine occluders can leak through coarse diffuse tiles, and highlights can alias. Performance varies by adapter.
+
+## Verify
+
+```sh
+npm ci
+npx playwright install chromium --only-shell
+npm test
+npm run test:gpu
+npm run test:stills
+```
+
+The browser tests use a native WebGPU canvas with SwiftShader and inspect linear irradiance before tone mapping. Run `npm run benchmark` for a small software benchmark. On a machine with a hardware adapter, use `HARDWARE=1 npm run benchmark` to request a hardware measurement. See [the benchmark guide](docs/validation.md) for details.

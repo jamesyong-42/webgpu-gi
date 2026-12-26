@@ -1,0 +1,186 @@
+// Runs inside Chromium. Read unclamped, unfiltered irradiance / pi directly
+// from the same RGBA16F texture used by the next Jacobi sweep.
+export async function validateTransport() {
+  const { createRenderer } = await import('/src/renderer.js');
+  const { sceneBuilder } = await import('/src/geometry.js');
+  const errors = [];
+  const r = await createRenderer(document.createElement('canvas'), {
+    onError: (e) => errors.push(e.message),
+  });
+  const d = r.device;
+  const profile = { density: 8, batches: 32, shadow: 128, haze: false };
+  const bounds = { center: [0, 0, 0], radius: 3 };
+  const state = {
+    camera: { target: [0, 0, 0], yaw: 0, pitch: 0, radius: 1, fov: 50 },
+    lighting: { sun: [0, 1, 0], skyColor: [0, 0, 0], intensity: [0, 0, 0], sky: 0, emission: 1 },
+    mode: 1,
+    split: 0.5,
+    exposure: 1,
+    glow: 0,
+    haze: 0,
+    reflections: true,
+  };
+  const stats = {};
+  function check(value, expected, eps, message) {
+    if (!Number.isFinite(value) || Math.abs(value - expected) > eps)
+      throw Error(message + ' expected ' + expected + ' ± ' + eps + ', got ' + value);
+  }
+  function walls(make) {
+    const b = sceneBuilder();
+    for (let axis = 0; axis < 3; axis++) {
+      for (const sign of [-1, 1]) {
+        const c = [0, 0, 0],
+          size = [2, 2, 2];
+        c[axis] = sign * 1.05;
+        size[axis] = 0.1;
+        b.box(c, size, make(sign), { faces: 1 << (2 * axis + (sign < 0 ? 1 : 0)) });
+      }
+    }
+    return { objects: b.objects, bounds };
+  }
+  async function read() {
+    const { width, height, cards } = r.atlas;
+    const bytesPerRow = Math.ceil((width * 8) / 256) * 256;
+    const data = d.createBuffer({
+      size: bytesPerRow * height,
+      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    });
+    const cmd = d.createCommandEncoder();
+    cmd.copyTextureToBuffer({ texture: r.indirect[r.index].texture }, { buffer: data, bytesPerRow }, [
+      width,
+      height,
+    ]);
+    d.queue.submit([cmd.finish()]);
+    await data.mapAsync(GPUMapMode.READ);
+    const view = new DataView(data.getMappedRange());
+    const out = [];
+    for (let i = 0; i < cards.length; i += 4) {
+      const [x, y, w, h] = cards.subarray(i, i + 4);
+      if (!w) continue;
+      const card = [];
+      for (let j = 0; j < h; j++)
+        for (let k = 0; k < w; k++) {
+          const base = (y + j) * bytesPerRow + (x + k) * 8;
+          card.push([0, 2, 4].map((offset) => view.getFloat16(base + offset, true)));
+        }
+      out.push(card);
+    }
+    data.destroy();
+    return out;
+  }
+  function advance(n, replace = true) {
+    for (let i = 0; i < n; i++) r.draw(state, { computeOnly: true, forceSolve: true, replace });
+  }
+  function maximum(cards, expected) {
+    let result = 0;
+    for (const card of cards)
+      for (const rgb of card)
+        for (let j = 0; j < 3; j++) result = Math.max(result, Math.abs(rgb[j] - expected[j]));
+    return result;
+  }
+
+  const rho = [0.5, 0.75, 0.25],
+    target = [1, 0.5, 0.75];
+  const uniform = walls(() => ({ albedo: rho, emission: [0.5, 0.125, 0.5625] }));
+  r.setScene(uniform, profile);
+  let steps = 0;
+  for (const step of [1, 2, 4, 16]) {
+    advance(step - steps);
+    steps = step;
+    const expected = target.map((v, i) => v * (1 - rho[i] ** step));
+    const error = maximum(await read(), expected);
+    check(error, 0, 0.003, 'uniform sweep ' + step);
+    stats['sweep' + step] = error;
+  }
+  state.lighting.emission = 0;
+  advance(1, false);
+  check(maximum(await read(), [0, 0, 0]), 0, 1e-5, 'black after emitter off');
+  state.lighting.emission = 1;
+  // Include the production history weights and stop condition, as well as
+  // the exact replacement sweeps above.
+  r.setScene(uniform, profile);
+  while (!r.settled) r.draw(state, { computeOnly: true });
+  stats.production = maximum(await read(), target);
+  check(stats.production, 0, 0.01, 'settled history');
+  const agedLinks = r.active;
+  state.lighting.emission = 0.97;
+  advance(1, false);
+  check(r.active, agedLinks, 0, 'emission edit should retain visibility');
+  const [[sample]] = await read();
+  check(sample[0], 0.99, 0.03, 'small emission adjustment should preserve higher bounces');
+  state.lighting.emission = 1;
+  const varied = walls((sign) => {
+    const albedo = sign > 0 ? [0.75, 0.25, 0.5] : [0.25, 0.5, 0.75];
+    return { albedo, emission: target.map((x, i) => x * (1 - albedo[i])) };
+  });
+  r.setScene(varied, profile);
+  advance(32);
+  stats.varied = maximum(await read(), target);
+  check(stats.varied, 0, 0.004, 'varied wall equilibrium');
+
+  // Analytic parallel-panel form factor. Use the actual offset of each
+  // sample origin. Compare tile means and count every direction once.
+  function corner(x, y) {
+    function g(u, v) {
+      const h = Math.sqrt(1 + u * u);
+      return (u * Math.atan(v / h)) / h;
+    }
+    return (g(x, y) + g(y, x)) / (2 * Math.PI);
+  }
+  const black = { albedo: [0, 0, 0] };
+  for (const [name, coverage] of [
+    ['open', 0],
+    ['half', 0.5],
+    ['blocked', 1],
+  ]) {
+    const b = sceneBuilder();
+    b.box([0, -0.05, 0], [0.4, 0.1, 0.4], black, { faces: 8, density: 5 });
+    b.box([0, 1.051, 0], [2, 0.1, 2], { ...black, emission: [1, 1, 1] }, { faces: 4 });
+    if (coverage)
+      b.box([coverage === 0.5 ? -0.5 : 0, 0.5, 0], [coverage * 2, 0.001, 2], black, { faces: 0 });
+    const motion = { first: 2, count: 1, pivot: [0, 0.5, 0], translation: [4, 0, 0], angle: 0 };
+    r.setScene({ objects: b.objects, bounds, motion: coverage === 1 ? motion : null }, profile);
+    advance(32);
+    // Each gather visits four successive batches, wrapping after eight
+    // sweeps. With a black receiver there is no multi-bounce contribution.
+    let value = 0;
+    for (let i = 0; i < 8; i++) {
+      advance(1);
+      const [tile] = await read();
+      value += tile.reduce((sum, rgb) => sum + rgb[0], 0) / (8 * tile.length);
+    }
+    let expected = 0;
+    for (let i = 0; i < 16; i++)
+      for (let j = 0; j < 16; j++) {
+        const x = (i - 7.5) * 0.025,
+          y = (j - 7.5) * 0.025;
+        expected +=
+          (corner(1 - x, 1 - y) - corner(-1 - x, 1 - y) - corner(1 - x, -1 - y) + corner(-1 - x, -1 - y)) /
+          256;
+      }
+    expected *= 1 - coverage;
+    check(value, expected, coverage === 1 ? 1e-6 : 0.02, name + ' panel');
+    stats[name] = { value, expected };
+    if (coverage === 1) {
+      state.motion = 1;
+      advance(1);
+      check(r.active, 1, 0, 'moving blocker should invalidate visibility');
+      advance(31);
+      let exposed = 0;
+      for (let i = 0; i < 8; i++) {
+        advance(1);
+        const [tile] = await read();
+        exposed += tile.reduce((sum, rgb) => sum + rgb[0], 0) / (8 * tile.length);
+      }
+      check(exposed, stats.open.expected, 0.02, 'moving blocker away restores incident light');
+      stats.unblocked = exposed;
+      state.motion = 0;
+      advance(1);
+      check(maximum(await read(), [0, 0, 0]), 0, 0.001, 'moving blocker back removes light');
+    }
+  }
+  await d.queue.onSubmittedWorkDone();
+  r.destroy();
+  if (errors.length) throw Error(errors.join('\n'));
+  return stats;
+}

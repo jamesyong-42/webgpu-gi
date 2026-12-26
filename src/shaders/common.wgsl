@@ -1,0 +1,179 @@
+// Coordinate system is right handed, Y up. Perspective and shadow depths are 0..1.
+struct Frame {
+  eye: vec4f, // xyz, vertical cotangent
+  forward: vec4f, // xyz, aspect
+  right: vec4f,
+  up: vec4f,
+  sun: vec4f, // toward the sun, shadow half width
+  sunX: vec4f, // orthonormal light basis, shadow bias
+  sunY: vec4f,
+  center: vec4f, // shadow center
+  sunlight: vec4f, // solar irradiance / pi, sky intensity
+  sky: vec4f, // sky color, emitter scale
+  screen: vec4f, // resolution, jitter in pixels
+  display: vec4f, // exposure, display mode, split fraction, history weight
+  solve: vec4f, // link batch, link capacity (batches), active batches, step
+  settings: vec4f, // history contribution, previous valid, sequence offset, haze
+  pivot: vec4f, // initial pivot, first moving primitive
+  moved: vec4f, // new pivot, one past last moving primitive
+  rotation: vec4f, // cosine and sine of yaw
+  post: vec4f, // bloom, frame, reflection control, reserved
+}
+
+struct ObjectData {
+  center: vec4f, // xyz, primitive type
+  radius: vec4f, // half extents, finish
+  x: vec4f, // xyz, material scale
+  y: vec4f, // xyz, smooth tube flag
+  z: vec4f,
+  diffuse: vec4f, // base color, perceptual roughness
+  light: vec4f, // emission, metallic
+}
+
+struct Node {
+  lo: vec3f,
+  id: u32,
+  hi: vec3f,
+  escape: u32,
+}
+
+struct Surface {
+  p: vec3f,
+  n: vec3f,
+}
+
+struct AtlasSample {
+  xy: vec2f,
+  valid: bool,
+}
+
+@group(0) @binding(0) var<uniform> frame: Frame;
+@group(0) @binding(1) var<storage, read> objects: array<ObjectData>;
+@group(0) @binding(2) var<storage, read> tree: array<Node>;
+@group(0) @binding(3) var<storage, read> cards: array<vec4u>;
+@group(0) @binding(4) var<storage, read> tiles: array<vec4u>;
+@group(0) @binding(5) var<storage, read_write> links: array<vec4u>;
+@group(0) @binding(6) var shadow: texture_depth_2d;
+@group(0) @binding(7) var visibility: sampler_comparison;
+@group(0) @binding(8) var linearFilter: sampler;
+@group(0) @binding(9) var directMap: texture_2d<f32>;
+@group(0) @binding(10) var indirectMap: texture_2d<f32>;
+@group(0) @binding(11) var outgoing: texture_2d<f32>;
+@group(0) @binding(12) var indirectOut: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(13) var outgoingOut: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(14) var directOut: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(15) var filteredOut: texture_storage_2d<rgba16float, write>;
+
+const PI = 3.141592653589793;
+const TAU = 2. * PI;
+const BOX = 0u;
+const SPHERE = 1u;
+const CYLINDER = 2u;
+const NONE = 0xffffffffu;
+const EPS = 0.001;
+const FAR = 1e5;
+
+fn sq(v: f32) -> f32 {
+  return v * v;
+}
+
+fn hash(value: u32) -> f32 {
+  let a = value * 747796405u + 2891336453u;
+  let b = ((a >> ((a >> 28u) + 4u)) ^ a) * 277803737u;
+  return f32((b >> 22u) ^ b) * (1. / 4294967296.);
+}
+
+fn axes(o: ObjectData) -> mat3x3f {
+  return mat3x3f(o.x.xyz, o.y.xyz, o.z.xyz);
+}
+
+fn localPoint(o: ObjectData, p: vec3f) -> vec3f {
+  return (p - o.center.xyz) * axes(o) / o.radius.xyz;
+}
+
+fn dominant(q: vec3f) -> u32 {
+  let a = abs(q);
+  return select(select(2u, 1u, a.y >= a.z), 0u, a.x >= max(a.y, a.z));
+}
+
+fn faceAxes(q: vec3f, axis: u32) -> vec2f {
+  return select(select(q.xy, q.xz, axis == 1u), q.yz, axis == 0u);
+}
+
+fn project(o: ObjectData, id: u32, p: vec3f) -> AtlasSample {
+  let q = localPoint(o, p);
+  let axis = dominant(q);
+  var face = axis * 2u + select(0u, 1u, q[axis] > 0.);
+  var uv = faceAxes(q, axis);
+  if (u32(o.center.w) == SPHERE) {
+    uv /= max(0.0001, abs(q[axis]));
+  }
+  if (u32(o.center.w) == CYLINDER) {
+    if (o.y.w == 0. && abs(q.y) > length(q.xz)) {
+      face = select(2u, 3u, q.y > 0.);
+      uv = q.xz;
+    } else {
+      face = 0u;
+      uv = vec2f(atan2(q.z, q.x) / PI, q.y);
+    }
+  }
+  let card = vec4f(cards[id * 6u + face]);
+  let xy = card.xy + clamp((uv * .5 + .5) * card.zw, vec2f(.5), max(card.zw - .5, vec2f(.5)));
+  return AtlasSample(xy, card.z > 0.);
+}
+
+fn surfaceAt(o: ObjectData, face: u32, uv: vec2f) -> Surface {
+  let axis = face >> 1u;
+  let side = select(-1., 1., (face & 1u) == 1u);
+  var n = vec3f(0);
+  n[axis] = side;
+  var q = select(select(vec3f(uv, side), vec3f(uv.x, side, uv.y), axis == 1u), vec3f(side, uv), axis == 0u);
+  if (u32(o.center.w) == SPHERE) {
+    q = normalize(q);
+    n = q / o.radius.xyz;
+  }
+  if (u32(o.center.w) == CYLINDER) {
+    if (face == 0u) {
+      let a = uv.x * PI;
+      n = vec3f(cos(a), 0, sin(a));
+      q = vec3f(n.x, uv.y, n.z);
+    } else {
+      // Extend the cap's edge irradiance through unused corners of its square.
+      q = vec3f(uv.x, 0, uv.y) / max(1., length(uv)) + n;
+    }
+  }
+  return Surface(o.center.xyz + axes(o) * (q * o.radius.xyz), normalize(axes(o) * n));
+}
+
+fn environment(y: f32) -> vec3f {
+  let t = clamp(y * .9 + .1, 0., 1.);
+  let horizon = vec3f(.91, .91, .98);
+  return mix(horizon, frame.sky.rgb, sqrt(t)) * (.55 + .55 * t) * frame.sunlight.a;
+}
+
+fn skyColor(ray: vec3f) -> vec3f {
+  let sunDisk = smoothstep(.99975, .99995, dot(ray, frame.sun.xyz));
+  return environment(ray.y) + frame.sunlight.rgb * sunDisk * 32.;
+}
+
+fn shadowClip(p: vec3f) -> vec3f {
+  let r = (p - frame.center.xyz) / frame.sun.w;
+  return vec3f(dot(r, frame.sunX.xyz), dot(r, frame.sunY.xyz), .5 - .5 * dot(r, frame.sun.xyz));
+}
+
+fn shadowAt(p: vec3f) -> f32 {
+  let q = shadowClip(p);
+  if (max(abs(q.x), abs(q.y)) > 1. || abs(q.z - .5) > .5) {
+    return 1.;
+  }
+  return textureSampleCompareLevel(shadow, visibility, q.xy * vec2f(.5, -.5) + .5, q.z - .00002);
+}
+
+fn sunVisibility(p: vec3f, n: vec3f) -> f32 {
+  let c = dot(n, frame.sun.xyz);
+  if (c <= 0.) {
+    return 0.;
+  }
+  let offset = frame.sunX.w * sqrt(max(0., 1. - c * c));
+  return c * shadowAt(p + n * offset);
+}

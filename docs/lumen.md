@@ -1,15 +1,18 @@
-# What to borrow from Lumen
+# Surface caching and relighting
 
-Epic separates visibility, surface shading, and gathering indirect light. That separation makes it possible to reuse work across rays and frames. The following design options are for a compact WebGPU scene. They describe tradeoffs, not a claim of engine parity.
+Epic's Lumen separates visibility, surface shading and the final gather. The WebGPU implementation uses this separation in a smaller setting where the geometry is known and can be parameterized exactly for most shapes.
 
-| Epic’s approach | Portable experiment |
+| Primary source | Decision for Solstice |
 | --- | --- |
-| [Screen traces with a world-space fallback](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-technical-details-in-unreal-engine) | For a handful of primitives, trace analytically in world space from the outset. Pan until a colored wall exits the view. Its bounce should stay visible. |
-| [Surface Cache and lighting feedback](https://forums.unrealengine.com/t/lumen-gi-and-reflections-feedback-thread/501108?page=16) | Give each planar face its own texture region. Trace cosine-weighted rays from its texels and read previous-frame outgoing radiance at each hit. Swap read and write textures after the dispatch. Static geometry allows precomputing hit indices, but moving geometry requires retracing. |
-| [Reduced-resolution final gather and full-resolution shading](https://www.unrealengine.com/tech-blog/unreal-engine-5-goes-all-in-on-dynamic-global-illumination-with-lumen) | Filter diffuse lighting before applying detailed albedo. For a screen-space gather, reject neighbors across depth and normal discontinuities. For an atlas, clamp bilinear taps inside each face to avoid bleeding across seams. Keep sharp reflections separate. |
+| [Lumen technical details](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-technical-details-in-unreal-engine) | Lumen combines screen traces with a world-space fallback and uses cards to cache surface information. Solstice directly queries a world-space BVH of analytic objects and assigns explicit surface charts. It can preserve a contribution from a wall that leaves the frame. |
+| [Epic's SIGGRAPH 2022 presentation](https://advances.realtimerendering.com/s2022/SIGGRAPH2022-Advances-Lumen-Wright%20et%20al.pdf) | Lumen amortizes indirect updates and manages lag during motion. Solstice schedules fixed batches of visibility rays, uses short history during edits and independently invalidates screen samples. |
+| [Epic's overview of the final gather](https://www.unrealengine.com/tech-blog/unreal-engine-5-goes-all-in-on-dynamic-global-illumination-with-lumen) | Keep high-frequency material detail and specular reflections separate from a lower-resolution diffuse solution. Solstice filters incoming irradiance within individual cards before applying visible surface texture. |
+| [AMD GI-1.0](https://gpuopen.com/download/publications/GPUOpen2022_GI1_0.pdf) | Two-level caching can combine screen probes with a world-space cache. This implementation keeps one world-space transport cache and restores contact detail in screen space. |
+| [NVIDIA SHaRC integration](https://github.com/NVIDIA-RTX/SHARC/blob/main/docs/Integration.md#responsive-lighting) | Shorter histories respond more quickly to changing illumination. The explicit light and object controls supply the change signal without needing a spatial hash or learned detector. |
+| [Sloan et al., Precomputed Radiance Transfer](https://www.microsoft.com/en-us/research/publication/precomputed-radiance-transfer-real-time-rendering-dynamic-low-frequency-lighting-environments/) | Static transfer can be reused as illumination changes. Solstice keeps explicit sample endpoints so the light direction is free to change and primary sun shadows stay sharp. |
 
-## Energy and validation
+## What is specific to this implementation
 
-For Lambertian surfaces with cosine-weighted sampling, the outgoing radiance estimate is `emission + albedo * (directIrradiance / π + mean(incomingRadiance))`. Count each light path once. If direct lighting explicitly samples an area light, omit that emitter’s emission from the corresponding gather hits while retaining reflected light. Keep the solve in linear HDR and apply exposure and tone mapping only for display.
+The atlas stores a diffuse solution, while a separate array stores the geometry-dependent ray endpoints. A light edit samples the same connections with new radiance. Moving geometry invalidates those connections. The current implementation rebuilds the whole graph progressively, so a fast animation has fewer valid directions available in each frame.
 
-Compare direct-only, indirect-only and combined views with fixed exposure. Switch a light off and measure the decay of bounced light. Inspect dark corners for leaks and pan across silhouettes for stale history. Report resolution, adapter, sample count, steady-state frame time and initial cache cost separately.
+The scenes are bounded, procedural and designed for analytic intersections. Engine features such as geometry streaming, automatic mesh card generation, distance fields and hardware ray tracing are outside this implementation. See [the renderer](renderer.md) for the actual passes and [validation](validation.md) for the tests.

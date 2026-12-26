@@ -1,0 +1,44 @@
+import { add, basis, mul, rad, sub, transform } from './math.js';
+
+// Rigid motion keeps a stable mapping from surface points to card texels.
+// The original mesh stays on the GPU. Apply the same transform to the
+// analytic primitives on the host and to raster vertices in the shader.
+export function motionAt(scene, progress) {
+  if (!scene.motion) return { uniform: [0, 0, 0, -1, 0, 0, 0, -1, 1, 0, 0, 0], objects: scene.objects };
+  const { pivot, first, count, translation, angle } = scene.motion;
+  const target = add(pivot, mul(translation, progress));
+  const yaw = progress * angle;
+  const rotation = basis([0, yaw, 0]);
+  const uniform = [...pivot, first, ...target, first + count, Math.cos(rad(yaw)), Math.sin(rad(yaw)), 0, 0];
+  if (progress === 0) return { uniform, objects: scene.objects };
+  const objects = [...scene.objects];
+  for (let id = first; id < first + count; id++) {
+    const o = objects[id];
+    const center = add(target, transform(rotation, sub(o.center, pivot)));
+    const axes = o.axes.map((v) => transform(rotation, v));
+    const radius = center.map((_, j) => o.half.reduce((s, r, k) => s + Math.abs(r * axes[k][j]), 0));
+    objects[id] = { ...o, center, axes, lo: sub(center, radius), hi: add(center, radius) };
+  }
+  return { objects, uniform };
+}
+
+// Children follow their parent in depth-first order. Updating in reverse
+// refits all bounds in O(n), preserving the threaded traversal indices.
+export function refit(tree, objects) {
+  const { nodes, data } = tree;
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const { id } = nodes[i];
+    if (id === 0xffffffff) {
+      const a = (i + 1) * 8,
+        b = nodes[i + 1].escape * 8;
+      for (let k = 0; k < 3; k++) {
+        data[i * 8 + k] = Math.min(data[a + k], data[b + k]);
+        data[i * 8 + k + 4] = Math.max(data[a + k + 4], data[b + k + 4]);
+      }
+    } else {
+      data.set(objects[id].lo, i * 8);
+      data.set(objects[id].hi, i * 8 + 4);
+    }
+  }
+  return data;
+}

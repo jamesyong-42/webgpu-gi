@@ -1,0 +1,542 @@
+import { clamp, cross, mul, orbit, rad, sub, unit, up } from './math.js';
+import { motionAt, refit } from './motion.js';
+import { buildAtlas, buildBvh, buildMesh, packObjects } from './geometry.js';
+
+export const profiles = {
+  eco: { density: 5, batches: 12, shadow: 1024, pixels: 760_000, haze: false },
+  balanced: { density: 8, batches: 24, shadow: 2048, pixels: 1_650_000, haze: true },
+  fine: { density: 12, batches: 40, shadow: 4096, pixels: 3_800_000, haze: true },
+};
+
+const hdr = 'rgba16float',
+  depth = 'depth32float';
+const vertexLayout = {
+  arrayStride: 28,
+  attributes: [
+    { shaderLocation: 0, offset: 0, format: 'float32x3' },
+    { shaderLocation: 1, offset: 12, format: 'float32x3' },
+    { shaderLocation: 2, offset: 24, format: 'float32' },
+  ],
+};
+const depthState = { depthWriteEnabled: true, depthCompare: 'less', format: depth };
+const jitter = [
+  [1, -3],
+  [-1, 3],
+  [5, 1],
+  [-3, -5],
+  [-5, 5],
+  [-7, -1],
+  [3, 7],
+  [7, -7],
+];
+
+async function compile(device, format) {
+  const names = ['common', 'bvh', 'cache', 'view', 'post'];
+  const parts = await Promise.all(
+    names.map(async (name) => {
+      const r = await fetch(new URL('./shaders/' + name + '.wgsl', import.meta.url));
+      if (!r.ok) throw Error('Could not load ' + name + '.wgsl');
+      return r.text();
+    })
+  );
+  const module = device.createShaderModule({ label: 'Solstice', code: parts.join('\n') });
+  const report = await module.getCompilationInfo();
+  const errors = report.messages.filter((m) => m.type === 'error');
+  if (errors.length) throw Error(errors.map((m) => m.lineNum + ' ' + m.message).join('\n'));
+  const all = {};
+  function compute(name) {
+    all[name] = device.createComputePipelineAsync({
+      label: name,
+      layout: 'auto',
+      compute: { module, entryPoint: name },
+    });
+  }
+  function render(name, vs, fs, target = hdr, z = undefined) {
+    all[name] = device.createRenderPipelineAsync({
+      label: name,
+      layout: 'auto',
+      vertex: { module, entryPoint: vs, buffers: vs === 'fullscreen' ? [] : [vertexLayout] },
+      fragment: fs ? { module, entryPoint: fs, targets: [{ format: target }] } : undefined,
+      depthStencil: z,
+    });
+  }
+  ['buildLinks', 'inject', 'bounce', 'filterCards'].forEach(compute);
+  render('sun', 'shadowVS', null, hdr, depthState);
+  render('mesh', 'cameraVS', 'geometryFS', hdr, { ...depthState, depthCompare: 'greater' });
+  render('shade', 'fullscreen', 'shade');
+  for (const name of ['bright', 'blurX', 'blurY', 'present']) {
+    render(name, 'fullscreen', name, name === 'present' ? format : hdr);
+  }
+  const pipelines = await Promise.all(Object.values(all));
+  return Object.fromEntries(Object.keys(all).map((key, i) => [key, pipelines[i]]));
+}
+
+// Timestamp the actual passes if supported. Readback is asynchronous, with at
+// most one pending measurement. The render loop can continue between samples.
+class PassTimer {
+  constructor(device, callback) {
+    this.device = device;
+    this.callback = callback;
+    this.querySet = device.createQuerySet({ type: 'timestamp', count: 24 });
+    this.resolve = device.createBuffer({
+      size: 256,
+      usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC,
+    });
+    this.result = device.createBuffer({
+      size: 256,
+      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    });
+    this.labels = [];
+  }
+  writes(label) {
+    if (this.pending) return undefined;
+    const index = 2 * this.labels.length;
+    this.labels.push(label);
+    return { querySet: this.querySet, beginningOfPassWriteIndex: index, endOfPassWriteIndex: index + 1 };
+  }
+  encode(encoder) {
+    if (this.pending || !this.labels.length) return;
+    const count = this.labels.length * 2;
+    encoder.resolveQuerySet(this.querySet, 0, count, this.resolve, 0);
+    encoder.copyBufferToBuffer(this.resolve, 0, this.result, 0, count * 8);
+  }
+  read() {
+    if (this.pending || !this.labels.length) return;
+    this.pending = true;
+    const labels = this.labels.splice(0);
+    this.completion = this.result
+      .mapAsync(GPUMapMode.READ)
+      .then(() => {
+        const values = new BigUint64Array(this.result.getMappedRange());
+        const times = {};
+        labels.forEach((name, i) => (times[name] = Number(values[i * 2 + 1] - values[i * 2]) / 1e6));
+        this.result.unmap();
+        this.callback(times);
+      })
+      .catch(() => {})
+      .finally(() => {
+        this.pending = false;
+      });
+  }
+  destroy() {
+    this.querySet.destroy();
+    this.resolve.destroy();
+    this.result.destroy();
+  }
+}
+
+export async function createRenderer(canvas, { onError = console.error, onTiming } = {}) {
+  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+  if (!adapter)
+    throw Error('WebGPU unavailable. Use a browser with GPU acceleration and HTTPS or localhost.');
+  const timed = !!onTiming && adapter.features.has('timestamp-query');
+  const device = await adapter.requestDevice({ requiredFeatures: timed ? ['timestamp-query'] : [] });
+  device.onuncapturederror = (e) => onError(e.error);
+  device.lost.then((info) => {
+    if (info.reason !== 'destroyed') onError(Error('GPU device lost. ' + info.message));
+  });
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  const pipelines = await compile(device, format);
+  const renderer = new Renderer(canvas, device, pipelines, format);
+  renderer.adapterInfo = adapter.info;
+  if (timed) renderer.timer = new PassTimer(device, onTiming);
+  return renderer;
+}
+
+function buffer(device, data, usage) {
+  const value = device.createBuffer({ size: data.byteLength, usage: usage | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(value, 0, data);
+  return value;
+}
+function texture(device, size, format, usage) {
+  const tex = device.createTexture({ size, format, usage });
+  return { texture: tex, view: tex.createView() };
+}
+function clearResources(list) {
+  for (const item of list.splice(0)) item.destroy();
+}
+
+export class Renderer {
+  constructor(canvas, device, pipelines, format) {
+    this.device = device;
+    this.pipelines = pipelines;
+    this.format = format;
+    this.canvas = canvas;
+    this.context = canvas.getContext('webgpu');
+    this.context.configure({
+      device,
+      format,
+      alphaMode: 'opaque',
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+    });
+    this.uniform = device.createBuffer({
+      size: 18 * 16,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    this.comparison = device.createSampler({
+      compare: 'less-equal',
+      magFilter: 'linear',
+      minFilter: 'linear',
+    });
+    this.linear = device.createSampler({ minFilter: 'linear', magFilter: 'linear' });
+    this.world = [];
+    this.screen = [];
+    this.drawCount = 0;
+  }
+  group(name, resources) {
+    const layout = this.pipelines[name].getBindGroupLayout(0);
+    const entries = Object.entries(resources).map(([key, item]) => ({
+      binding: Number(key),
+      resource: item instanceof GPUBuffer ? { buffer: item } : (item.view ?? item),
+    }));
+    return this.device.createBindGroup({ label: name, layout, entries });
+  }
+  setScene(scene, profile) {
+    const d = this.device;
+    const { objects } = scene;
+    const mesh = buildMesh(objects);
+    const tree = buildBvh(objects);
+    const atlas = buildAtlas(objects, profile.density);
+    const linkLimit = Math.min(d.limits.maxStorageBufferBindingSize, 96 * 1024 * 1024);
+    const batches = Math.min(profile.batches, Math.floor(linkLimit / (16 * atlas.texels)));
+    if (
+      !batches ||
+      atlas.width > d.limits.maxTextureDimension2D ||
+      atlas.height > d.limits.maxTextureDimension2D
+    )
+      throw Error('This scene exceeds the atlas budget. Choose a lower quality.');
+    clearResources(this.world);
+    this.scene = scene;
+    this.profile = profile;
+    this.atlas = atlas;
+    this.batches = batches;
+    this.active = 0;
+    this.steps = 0;
+    this.age = 0;
+    this.viewSamples = 0;
+    this.index = 0;
+    this.lastLight = null;
+    this.lastView = null;
+    this.previousSun = null;
+    this.motion = 0;
+    this.sequence = 0;
+    this.tree = tree;
+    this.transform = motionAt(scene, 0).uniform;
+    this.indexCount = mesh.indices.length;
+    this.vertices = buffer(d, mesh.vertices, GPUBufferUsage.VERTEX);
+    this.indices = buffer(d, mesh.indices, GPUBufferUsage.INDEX);
+    this.world.push(this.vertices, this.indices);
+    const storage = (data) => {
+      const b = buffer(d, data, GPUBufferUsage.STORAGE);
+      this.world.push(b);
+      return b;
+    };
+    const links = d.createBuffer({ size: 16 * atlas.texels * batches, usage: GPUBufferUsage.STORAGE });
+    this.world.push(links);
+    const make = (size, format, usage) => {
+      const t = texture(d, size, format, usage | GPUTextureUsage.TEXTURE_BINDING);
+      this.world.push(t.texture);
+      return t;
+    };
+    const map = () =>
+      make([atlas.width, atlas.height], hdr, GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_SRC);
+    const shadow = make([profile.shadow, profile.shadow], depth, GPUTextureUsage.RENDER_ATTACHMENT);
+    const indirect = [map(), map()],
+      radiance = [map(), map()],
+      direct = map(),
+      smooth = map();
+    this.indirect = indirect;
+    this.shadow = shadow;
+    const common = { 0: this.uniform, 1: storage(packObjects(objects)), 3: storage(atlas.cards) };
+    const geo = { ...common, 2: storage(tree.data) };
+    this.objectBuffer = common[1];
+    this.treeBuffer = geo[2];
+    const tiles = { ...common, 4: storage(atlas.blocks) };
+    const sun = { 6: shadow, 7: this.comparison };
+    this.sunGroup = this.group('sun', { 0: this.uniform });
+    this.meshGroup = this.group('mesh', { 0: this.uniform });
+    this.linkGroup = this.group('buildLinks', { ...geo, 4: tiles[4], 5: links, 11: radiance[0] });
+    this.shadeBindings = { ...geo, ...sun, 8: this.linear, 10: smooth };
+    this.pairs = [0, 1].map((i) => ({
+      inject: this.group('inject', { ...tiles, ...sun, 10: indirect[i], 13: radiance[i], 14: direct }),
+      bounce: this.group('bounce', {
+        0: this.uniform,
+        1: common[1],
+        3: common[3],
+        4: tiles[4],
+        5: links,
+        8: this.linear,
+        9: direct,
+        10: indirect[i],
+        11: radiance[i],
+        12: indirect[1 - i],
+        13: radiance[1 - i],
+      }),
+      filterCards: this.group('filterCards', {
+        3: common[3],
+        4: tiles[4],
+        10: indirect[1 - i],
+        15: smooth,
+      }),
+    }));
+    if (this.screen.length) this.bindScreen();
+  }
+  resize(width, height) {
+    if (this.canvas.width === width && this.canvas.height === height && this.screen.length) return;
+    clearResources(this.screen);
+    this.canvas.width = width;
+    this.canvas.height = height;
+    const make = (size, format, usage = GPUTextureUsage.RENDER_ATTACHMENT) => {
+      const t = texture(this.device, size, format, usage | GPUTextureUsage.TEXTURE_BINDING);
+      this.screen.push(t.texture);
+      return t;
+    };
+    const size = [width, height];
+    const small = size.map((x) => Math.ceil(x / 4));
+    this.image = make(size, hdr);
+    this.normals = make(size, hdr);
+    this.depth = make(size, depth);
+    this.history = make(size, this.format, GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC);
+    this.glow = [make(small, hdr), make(small, hdr)];
+    this.lastView = null;
+    this.bindScreen();
+  }
+  bindScreen() {
+    const { linear, uniform, image, glow, history, depth, shadow, comparison } = this;
+    this.final = {
+      shade: this.group('shade', { ...this.shadeBindings, 18: depth, 20: this.normals }),
+      bright: this.group('bright', { 0: uniform, 8: linear, 16: image }),
+      blurX: this.group('blurX', { 8: linear, 19: glow[0] }),
+      blurY: this.group('blurY', { 8: linear, 19: glow[1] }),
+      present: this.group('present', {
+        0: uniform,
+        6: shadow,
+        7: comparison,
+        8: linear,
+        16: image,
+        17: history,
+        18: depth,
+        19: glow[0],
+      }),
+    };
+  }
+  destroy() {
+    clearResources(this.screen);
+    clearResources(this.world);
+    this.timer?.destroy();
+    this.uniform.destroy();
+    this.context.unconfigure();
+    this.device.destroy();
+  }
+  // Once the static links are built, only the source term and Jacobi sweeps
+  // need updating. Reuse indirect light during small steps, drop it on jumps.
+  get settled() {
+    return this.active === this.batches && this.age >= this.batches + 16;
+  }
+  get idle() {
+    return this.settled && this.viewSamples >= 12;
+  }
+  updateUniforms(state, { forceSolve = false, replace = false } = {}) {
+    const { camera, lighting, motion = 0 } = state;
+    const old = this.motion,
+      moved = old !== motion;
+    if (moved) {
+      const current = motionAt(this.scene, motion);
+      this.device.queue.writeBuffer(this.objectBuffer, 0, packObjects(current.objects));
+      this.device.queue.writeBuffer(this.treeBuffer, 0, refit(this.tree, current.objects));
+      this.transform = current.uniform;
+      this.motion = motion;
+      this.active = 0;
+      // Geometry invalidates every link. Advance the quadrature independently
+      // so continuous movement never repeats the same four directions.
+      this.sequence = (this.sequence + 4) % 4096;
+    }
+    const { sun, emission, sky, intensity, skyColor } = lighting;
+    const lightKey = [...sun, ...skyColor, ...intensity, sky, emission].join(',');
+    const viewKey = [
+      ...camera.target,
+      camera.yaw,
+      camera.pitch,
+      camera.radius,
+      camera.fov,
+      state.mode,
+      state.split,
+      state.exposure,
+      state.haze,
+      state.glow,
+      state.reflections,
+    ].join(',');
+    const dirty = moved || lightKey !== this.lastLight;
+    const changed = dirty || this.lastView !== viewKey;
+    const sources = [sky, emission, ...intensity, ...skyColor];
+    const drift = this.previousSun ? Math.hypot(...sub(sun, this.previousSun)) : Infinity;
+    const refreshShadow = moved || drift > 0;
+    const poseChange = Math.abs(old - motion);
+    const wrapped = this.scene.motion?.angle && poseChange > 0.93;
+    const warm =
+      dirty &&
+      drift < 0.19 &&
+      (poseChange < 0.07 || wrapped) &&
+      sources.every((v, i) => {
+        const prev = this.prevSources[i];
+        // A switch to or from zero must clear old energy immediately.
+        return v === prev || (v > 0 && prev > 0 && Math.abs(v - prev) < 0.1);
+      });
+    if (changed) this.viewSamples = 0;
+    if (dirty) this.age = 0;
+    const solve = forceSolve || !this.settled;
+    const build = this.active < this.batches;
+    if (!solve && this.idle) return null;
+    const eye = orbit(camera.target, camera.yaw, camera.pitch, camera.radius);
+    const look = unit(sub(camera.target, eye)),
+      right = unit(cross(look, up));
+    const sunX = unit(cross(Math.abs(sun[1]) > 0.999 ? [0, 0, 1] : up, sun));
+    const sunY = unit(cross(sun, sunX));
+    const { width, height } = this.canvas;
+    const samples = this.viewSamples;
+    const shift = mul(jitter[samples % 8], 1 / 16);
+    const { center, radius } = this.scene.bounds;
+    const prior = dirty && !warm ? 0 : 1;
+    const coarse = this.age < 6 || this.active < this.batches;
+    const fresh =
+      replace || !prior ? 1 : moved ? 0.34 : warm ? 0.55 : coarse ? 0.5 : 1 / clamp(this.age - 4, 2, 16);
+    const viewHistory = samples === 0 ? 0 : Math.min(samples / (samples + 1), coarse ? 0.62 : 0.875);
+    const data = new Float32Array([
+      ...eye,
+      1 / Math.tan(rad(camera.fov / 2)),
+      ...look,
+      width / height,
+      ...right,
+      0,
+      ...cross(right, look),
+      0,
+      ...sun,
+      radius,
+      ...sunX,
+      (2.6 * radius) / this.profile.shadow,
+      ...sunY,
+      0,
+      ...center,
+      0,
+      ...intensity,
+      sky,
+      ...skyColor,
+      emission,
+      width,
+      height,
+      ...shift,
+      state.exposure,
+      state.mode,
+      state.split,
+      viewHistory,
+      this.active,
+      this.batches,
+      Math.min(this.active + 1, this.batches),
+      this.steps,
+      1 - fresh,
+      prior,
+      this.sequence,
+      this.profile.haze ? state.haze : 0,
+      ...this.transform,
+      state.glow,
+      this.drawCount,
+      Number(state.reflections),
+      0,
+    ]);
+    this.device.queue.writeBuffer(this.uniform, 0, data);
+    this.previousSun = [...sun];
+    this.prevSources = sources;
+    this.lastLight = lightKey;
+    this.lastView = viewKey;
+    return { dirty, solve, build, refreshShadow };
+  }
+  draw(state, options = {}) {
+    const work = this.updateUniforms(state, options);
+    if (!work) return false;
+    const d = this.device;
+    const encoder = d.createCommandEncoder();
+    const stamp = (label) => ({ label, timestampWrites: this.timer?.writes(label) });
+    const depthAttachment = (t) => ({
+      view: t.view,
+      depthClearValue: 1,
+      depthLoadOp: 'clear',
+      depthStoreOp: 'store',
+    });
+    const colorAttachment = (view) => ({ view, loadOp: 'clear', storeOp: 'store' });
+    const drawMesh = (pass, name, group) => {
+      pass.setPipeline(this.pipelines[name]);
+      pass.setBindGroup(0, group);
+      pass.setVertexBuffer(0, this.vertices);
+      pass.setIndexBuffer(this.indices, 'uint32');
+      pass.drawIndexed(this.indexCount);
+    };
+    const compute = (name, group) => {
+      const pass = encoder.beginComputePass(stamp(name));
+      pass.setPipeline(this.pipelines[name]);
+      pass.setBindGroup(0, group);
+      pass.dispatchWorkgroups(Math.ceil(this.atlas.texels / 64));
+      pass.end();
+    };
+    if (work.refreshShadow) {
+      const shadow = encoder.beginRenderPass({
+        ...stamp('shadow'),
+        colorAttachments: [],
+        depthStencilAttachment: depthAttachment(this.shadow),
+      });
+      drawMesh(shadow, 'sun', this.sunGroup);
+      shadow.end();
+    }
+    if (work.dirty) {
+      compute('inject', this.pairs[this.index].inject);
+    }
+    if (work.build) {
+      compute('buildLinks', this.linkGroup);
+      this.active++;
+    }
+    if (work.solve) {
+      const pair = this.pairs[this.index];
+      compute('bounce', pair.bounce);
+      compute('filterCards', pair.filterCards);
+      this.index = 1 - this.index;
+      this.age++;
+      this.steps++;
+    }
+    if (!options.computeOnly) {
+      const pass = encoder.beginRenderPass({
+        ...stamp('geometry'),
+        colorAttachments: [colorAttachment(this.normals.view)],
+        depthStencilAttachment: { ...depthAttachment(this.depth), depthClearValue: 0 },
+      });
+      drawMesh(pass, 'mesh', this.meshGroup);
+      pass.end();
+      const fullscreen = (name, target) => {
+        const screen = encoder.beginRenderPass({
+          ...stamp(name),
+          colorAttachments: [colorAttachment(target)],
+        });
+        screen.setPipeline(this.pipelines[name]);
+        screen.setBindGroup(0, this.final[name]);
+        screen.draw(3);
+        screen.end();
+      };
+      fullscreen('shade', this.image.view);
+      if (state.glow > 0) {
+        fullscreen('bright', this.glow[0].view);
+        fullscreen('blurX', this.glow[1].view);
+        fullscreen('blurY', this.glow[0].view);
+      }
+      const target = this.context.getCurrentTexture();
+      fullscreen('present', target.createView());
+      encoder.copyTextureToTexture({ texture: target }, { texture: this.history.texture }, [
+        this.canvas.width,
+        this.canvas.height,
+      ]);
+      this.viewSamples++;
+      this.drawCount++;
+    }
+    this.timer?.encode(encoder);
+    d.queue.submit([encoder.finish()]);
+    this.timer?.read();
+    return true;
+  }
+}

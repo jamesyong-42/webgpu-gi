@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { basis, cross, dot, sub, transform } from '../src/math.js';
+import { buildAtlas, buildBvh, buildMesh, packObjects } from '../src/geometry.js';
+import { scenes } from '../src/scenes.js';
+
+test('basis is orthonormal and right handed', () => {
+  for (const rotation of [
+    [23, 19, -81],
+    [90, 90, 90],
+    [180, -30, 13],
+  ]) {
+    const [x, y, z] = basis(rotation);
+    assert(Math.abs(dot(x, y)) < 1e-8);
+    assert(Math.abs(dot(x, z)) < 1e-8);
+    assert(Math.abs(dot(y, z)) < 1e-8);
+    assert(Math.abs(dot(cross(x, y), z) - 1) < 1e-8);
+    const v = [1.2, 6, -7.34],
+      world = transform([x, y, z], v);
+    assert(
+      Math.hypot(
+        ...sub(
+          [x, y, z].map((a) => dot(a, world)),
+          v
+        )
+      ) < 1e-8
+    );
+  }
+});
+
+for (const { name, objects } of scenes) {
+  test(name + ' has bounded, traversable BVH leaves', () => {
+    const { nodes, data } = buildBvh(objects);
+    assert.equal(nodes.length, objects.length * 2 - 1);
+    const words = new Uint32Array(data.buffer);
+    const ids = new Set();
+    nodes.forEach(({ lo, hi, id, escape }, i) => {
+      assert.equal(words[8 * i + 3], id);
+      assert.equal(words[8 * i + 7], escape);
+      assert(escape > i && escape <= nodes.length);
+      if (id === 0xffffffff) {
+        const l = nodes[i + 1],
+          r = nodes[l.escape];
+        assert.equal(r.escape, escape);
+        for (let axis = 0; axis < 3; axis++) {
+          assert.equal(lo[axis], Math.min(l.lo[axis], r.lo[axis]));
+          assert.equal(hi[axis], Math.max(l.hi[axis], r.hi[axis]));
+        }
+      } else {
+        assert.equal(escape, i + 1);
+        assert.deepEqual(lo, objects[id].lo);
+        assert.deepEqual(hi, objects[id].hi);
+        ids.add(id);
+      }
+    });
+    assert.equal(ids.size, objects.length);
+  });
+
+  test(name + ' has disjoint cards and complete dispatch coverage', () => {
+    for (const density of [5, 8, 12]) {
+      const { width, height, cards, blocks, texels } = buildAtlas(objects, density);
+      assert.equal(blocks.length * 4, texels);
+      const pixels = new Uint8Array(width * height);
+      let total = 0;
+      objects.forEach((o, i) => {
+        for (let face = 0; face < 6; face++) {
+          const offset = 4 * (6 * i + face);
+          const [x, y, w, h] = cards.subarray(offset, offset + 4);
+          assert.equal(!!w, !!(o.faces & (1 << face)));
+          assert(x + w <= width && y + h <= height);
+          total += w * h;
+        }
+      });
+      assert.equal(total, texels);
+      for (let k = 0; k < blocks.length; k += 4) {
+        const [id, face, dx, dy] = blocks.subarray(k, k + 4);
+        const offset = 4 * (6 * id + face);
+        const [x, y, w, h] = cards.subarray(offset, offset + 4);
+        assert(dx + 4 <= w && dy + 4 <= h);
+        for (let j = 0; j < 4; j++)
+          for (let i = 0; i < 4; i++) {
+            assert.equal(pixels[(y + dy + j) * width + x + dx + i]++, 0);
+          }
+      }
+    }
+  });
+
+  test(name + ' uses valid triangle indices, normals and object ids', () => {
+    const { vertices, indices } = buildMesh(objects);
+    const data = packObjects(objects);
+    assert.equal(data.length, objects.length * 28);
+    assert(data.every(Number.isFinite));
+    assert.equal(indices.length % 3, 0);
+    assert(indices.every((i) => i < vertices.length / 7));
+    for (let i = 0; i < vertices.length; i += 7) {
+      assert(Math.abs(Math.hypot(...vertices.subarray(i + 3, i + 6)) - 1) < 1e-5);
+      assert(objects[vertices[i + 6]]);
+    }
+  });
+}

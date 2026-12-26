@@ -1,0 +1,60 @@
+# How Solstice transports light
+
+The central decision is to store **visibility separately from lighting**. Rotating the camera changes the visible surfaces. Moving the sun changes the energy on those surfaces. Moving a sculpture changes the paths between them. The invalidation rules follow those three cases.
+
+| Change | Camera samples | Shadow and source atlas | Visibility links | Diffuse estimate |
+| --- | --- | --- | --- | --- |
+| Orbit, zoom, resize or exposure | Reset | Keep | Keep | Keep |
+| Light direction or emission | Reset | Rebuild | Keep | Update with shorter history or cold start |
+| Sculpture pose | Reset | Rebuild | Retrace | Update after a BVH refit |
+| Scene or quality | Reset | Rebuild | Retrace | Cold start |
+
+## Geometry and storage
+
+[geometry.js](../src/geometry.js) builds a raster mesh and analytic ray primitives from the same transforms. A surface-area heuristic splits the tree. Every node has a forward escape index. A miss skips the entire subtree and a hit advances to the next node, avoiding a stack per shader invocation. A rigid edit refits bounds bottom-up in linear time. [motion.js](../src/motion.js) shares transform parameters with the vertex shader, keeping the rasterized silhouette, shadow map and ray queries aligned.
+
+A **card** is a rectangular patch of diffuse light. Boxes use planar cards, ellipsoids use six projected faces and cylinders use a mantle plus caps. Rectangles are sized by the dimensions of each face, rounded to blocks of 4 × 4 and packed on shelves. Workgroups process four blocks each. Unused atlas space consumes texture memory but no visibility links. Hidden faces may be omitted. Hitting an omitted face blocks a ray.
+
+[common.wgsl](../src/shaders/common.wgsl) maps a card texel to world position and normal and maps a ray hit back to a card. Each texture lookup is constrained to the texel centers inside one rectangle. The display filter also clamps its taps to that rectangle.
+
+## Visibility graph
+
+[cache.wgsl](../src/shaders/cache.wgsl) takes four new cosine-weighted samples per active texel during each construction step. Each texel has a hash-based shift of an R2 low-discrepancy sequence. A ray sees off-screen and hidden surfaces through the full scene BVH. A smooth metal hit may redirect the path once.
+
+Each 32-bit endpoint packs a 16-bit U and a 15-bit V. The high bit records a mirror detour with a fixed throughput of 0.86. For a sky miss, V is zero and U encodes the final direction's elevation. Zero encodes a blocked path. Sky color depends only on elevation. The area of one half texel at the edge of the atlas leaves room for the reserved code in the supported scene sizes.
+
+This representation makes an existing hit inexpensive to relight. It also introduces bias from atlas resolution, bilinear interpolation, quantization and finite directional sampling. Reusing an endpoint never creates a new independent sample.
+
+## Diffuse feedback
+
+All transport is evaluated in linear HDR. Let H denote incident diffuse irradiance divided by π, ρ the diffuse albedo after metallic attenuation and D the sum of emitted and directly reflected sun radiance. For a Lambertian surface the cosine-weighted probability density cancels the cosine and π in the integral.
+
+```text
+outgoing(x)  = D(x) + ρ(x) H(x)
+sample(x, y) = throughput · outgoing(y)        for a surface hit
+             = throughput · sky(direction)     for a miss
+estimate(x)  = mean of samples from x
+Hnew(x)      = (1 − α) Hold(x) + α estimate(x)
+```
+
+Injection updates the source atlas and seeds the outgoing atlas before the first gather. A gather reads the previous outgoing map, then writes indirect and outgoing values into a separate pair of RGBA16F textures. It rotates through up to four batches, or 16 links per texel per update. Temporal mixing damps noise while additional iterations propagate higher-order bounces. A lighting cut drops the previous indirect term. Motion advances the ray sequence even when geometry invalidates links every frame.
+
+The analytic sun is sampled explicitly using a shadow map. Sky misses and hits on emissive panels enter the diffuse gather once. In the UI, **Direct** includes the sun, visible emitters, highlights and direct reflections. **Indirect** isolates diffuse illumination from this gather. Sky backgrounds remain visible. Because of these conventions, the nonlinear tone curve and bloom, adding two displayed screenshots does not reconstruct the full image.
+
+The unfiltered estimate drives subsequent bounces. A 3 × 3 binomial filter smooths a separate copy for display. Nearby depth samples attenuate only displayed diffuse light at sub-texel contacts. These screen-space corrections never enter the feedback loop.
+
+## Presentation and budgets
+
+[view.wgsl](../src/shaders/view.wgsl) reconstructs world position from reverse-Z depth, decodes the object and normal, and evaluates material detail. The raster and ray passes agree on the base material. Procedural grain, tile seams and water ripples are display details. Specular materials use single-ray reflections and Fresnel weighting. Roughness controls reflection strength and the GGX sun highlight. This is an approximation to a full rough-specular integral.
+
+[post.wgsl](../src/shaders/post.wgsl) samples the shadow map along each view ray for single scattering when enabled, extracts above-white energy for quarter-resolution bloom and applies a filmic curve. Eight stratified subpixel positions and a stationary screen history reduce aliasing. Changes clear screen history, so motion trades stability for responsiveness.
+
+| Profile | Target texels per world unit | Maximum links per texel | Shadow map | Maximum display pixels |
+| --- | ---: | ---: | ---: | ---: |
+| Performance | 5 | 48 | 1024² | 760,000 |
+| Balanced | 8 | 96 | 2048² | 1,650,000 |
+| High | 12 | 160 | 4096² | 3,800,000 |
+
+The link buffer is capped at the smaller of 96 MiB and the device storage binding limit. A dense scene can use fewer links than the profile maximum. The in-app counter reports the effective number. Performance mode skips volumetric scattering. Software adapters in the viewer get a smaller Performance profile to keep the controls usable.
+
+The renderer stops after the link capacity plus 16 transport updates since the most recent change, and at least 12 samples of the current view. These fixed budgets can leave residual error. The controller sleeps until an input, animation or resize invalidates the frame.

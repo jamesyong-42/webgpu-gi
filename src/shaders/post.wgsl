@@ -1,0 +1,107 @@
+@group(0) @binding(16) var image: texture_2d<f32>;
+@group(0) @binding(17) var previous: texture_2d<f32>;
+@group(0) @binding(18) var depthMap: texture_depth_2d;
+@group(0) @binding(19) var glow: texture_2d<f32>;
+
+@vertex
+fn fullscreen(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2. - 1., 0, 1);
+}
+
+fn primary(uv: vec2f) -> vec3f {
+  let q = (uv * 2. - 1.) * vec2f(frame.forward.w, -1.);
+  return normalize(frame.forward.xyz * frame.eye.w + q.x * frame.right.xyz + q.y * frame.up.xyz);
+}
+
+// Extract above-white HDR energy into a quarter-resolution target.
+@fragment
+fn bright(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  let uv = p.xy / ceil(frame.screen.xy * .25);
+  var c = vec3f(0);
+  for (var i = 0u; i < 4u; i++) {
+    let offset = vec2f(f32(i % 2u), f32(i / 2u)) * 2. - 1.;
+    c += textureSampleLevel(image, linearFilter, uv + offset / frame.screen.xy, 0).rgb;
+  }
+  c *= .25;
+  let y = max(c.r, max(c.g, c.b));
+  return vec4f(min(c * max(0., y - .85) / max(.0001, y), vec3f(6)), 1);
+}
+
+fn blur(pos: vec2f, axis: vec2f) -> vec4f {
+  let step = 1. / vec2f(textureDimensions(glow));
+  let uv = pos * step;
+  var c = textureSampleLevel(glow, linearFilter, uv, 0).rgb * .2;
+  for (var i = 0; i < 3; i++) {
+    let offset = axis * (1.5 + 2. * f32(i)) * step;
+    let w = array<f32, 3>(.22, .13, .05)[i];
+    c +=
+      w * (textureSampleLevel(glow, linearFilter, uv + offset, 0).rgb + textureSampleLevel(
+        glow,
+        linearFilter,
+        uv - offset,
+        0,
+      ).rgb);
+  }
+  return vec4f(c, 1);
+}
+
+@fragment
+fn blurX(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  return blur(p.xy, vec2f(1, 0));
+}
+
+@fragment
+fn blurY(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  return blur(p.xy, vec2f(0, 1));
+}
+
+// Single scattering along the view ray, bounded by the depth buffer.
+fn atmosphere(c: vec3f, p: vec2f, ray: vec3f) -> vec3f {
+  let depth = textureLoad(depthMap, vec2i(p), 0);
+  let dist = .035 / max(.0001, depth) / dot(ray, frame.forward.xyz);
+  let lengthRay = min(18., dist);
+  let start = hash(u32(p.x) + u32(p.y) * 907u + u32(frame.post.y) * 97979u);
+  let count = 12u;
+  var vis = 0.;
+  for (var k = 0u; k < count; k++) {
+    let t = (f32(k) + start) * lengthRay / f32(count);
+    vis += shadowAt(frame.eye.xyz + ray * t);
+  }
+  let scattering = 1. - exp(-lengthRay * frame.settings.w);
+  let phase = .22 + .5 * pow(max(0., dot(ray, frame.sun.xyz)), 4.);
+  let light = environment(.5) * .36 + phase * frame.sunlight.rgb * vis / f32(count);
+  return mix(c, light, scattering);
+}
+
+// Filmic shoulder with a soft highlight desaturation.
+fn tonemap(x: vec3f) -> vec3f {
+  let c = max(vec3f(0), x);
+  let curve = (c * (2.51 * c + .03)) / (c * (2.43 * c + .59) + .14);
+  let mx = max(c.r, max(c.g, c.b));
+  return
+    clamp(
+      mix(curve, vec3f(max(curve.r, max(curve.g, curve.b))), .35 * smoothstep(2., 10., mx)),
+      vec3f(0),
+      vec3f(1),
+    );
+}
+
+@fragment
+fn present(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  let uv = p.xy / frame.screen.xy;
+  var c = textureLoad(image, vec2i(p.xy), 0).rgb;
+  if (frame.settings.w > 0. && frame.display.y != 2.) {
+    c = atmosphere(c, p.xy, primary(uv));
+  }
+  if (frame.post.x > 0.) {
+    c += frame.post.x * textureSampleLevel(glow, linearFilter, uv, 0).rgb;
+  }
+  c *= frame.display.x * (1. - .44 * dot(uv - .5, uv - .5));
+  var color = tonemap(c);
+  if (frame.display.w > 0.) {
+    let old = textureLoad(previous, vec2i(p.xy), 0).rgb;
+    color = mix(color, pow(old, vec3f(2.2)), frame.display.w);
+  }
+  let dither = (hash(u32(p.x) + u32(p.y) * 2077u) - .5) / 255.;
+  return vec4f(pow(color, vec3f(1. / 2.2)) + dither, 1);
+}
