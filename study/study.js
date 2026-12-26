@@ -1,3 +1,5 @@
+import { selectSurfaceMaps } from './map-view.js';
+
 const $ = (name) => document.getElementById(name);
 const scenes = {
   nocturne: {
@@ -80,13 +82,9 @@ function showData() {
     versions.map((key) => phase[key].wallMs.median),
     (v) => v.toFixed(1) + ' ms'
   );
+  const engine = run.software ? 'SwiftShader runs on the CPU.' : run.adapter.join(' ') + '.';
   $('timing-note').textContent =
-    run.width +
-    ' × ' +
-    run.height +
-    ' · ' +
-    run.samples +
-    ' paired frames. SwiftShader runs on the CPU. Hardware results will vary.';
+    `Median at ${run.width} × ${run.height}. The update was faster in ${phase.faster} of ${run.samples} pairs. ${engine}`;
   const profile = profiles.find((row) => row.quality === $('profile').value && row.id === scene);
   const mib = (n) => (n / 1048576).toFixed(1) + ' MiB';
   const memory = $('memory');
@@ -126,6 +124,7 @@ function select(id) {
   $('live').href = '../?scene=' + id;
   wipe();
   showData();
+  if (results) selectSurfaceMaps(id, results[0].balanced.layouts[id]);
 }
 for (const button of buttons)
   button.onclick = () => {
@@ -139,7 +138,16 @@ for (const button of presets)
     for (const item of presets) item.setAttribute('aria-pressed', item === button);
     showData();
   };
-for (const field of ['field', 'phase', 'profile']) $(field).onchange = showData;
+for (const field of ['phase', 'profile']) $(field).onchange = showData;
+$('field').onchange = () => {
+  const map = $('map-mode');
+  map.value = $('field').value + (map.value.endsWith('-light') ? '-light' : '');
+  map.dispatchEvent(new Event('change'));
+};
+$('map-mode').addEventListener('change', () => {
+  $('field').value = $('map-mode').value.split('-')[0];
+  showData();
+});
 select(scene);
 try {
   results = await Promise.all(
@@ -150,7 +158,9 @@ try {
     })
   );
   showData();
+  selectSurfaceMaps(scene, results[0].balanced.layouts[scene]);
 } catch {
   results = null;
   $('error').hidden = false;
+  document.querySelector('.maps').hidden = true;
 }

@@ -20,7 +20,12 @@ const mime = {
 export function serve(port = 3000, host = '127.0.0.1') {
   const server = createServer(async (req, res) => {
     try {
-      const relative = new URL(req.url, 'http://localhost').pathname.slice(1);
+      const requested = new URL(req.url, 'http://localhost');
+      const relative = requested.pathname.slice(1);
+      if (relative === 'study') {
+        res.writeHead(308, { Location: 'study/' + requested.search });
+        return res.end();
+      }
       const path = relative === 'study/' ? 'study/index.html' : relative || 'index.html';
       if (
         !/^(index\.html|style\.css|lab\.js|(?:src|assets|study)\/[\w/-]+\.[a-z0-9]+)$/.test(path) &&

@@ -160,6 +160,49 @@
           </p>
         </aside>
       </div>
+      <section class="maps" aria-labelledby="map-title">
+        <div class="map-controls">
+          <h2 id="map-title">Surface lighting</h2>
+          <div>
+            <select id="surface" aria-label="Receiving surface"></select>
+            <select id="map-mode" aria-label="Map display">
+              <option value="displayed">Filtered error</option>
+              <option value="raw">Raw error</option>
+              <option value="displayed-light">Filtered lighting</option>
+              <option value="raw-light">Raw lighting</option>
+            </select>
+          </div>
+        </div>
+        <p id="map-state" role="status">Loading surface measurements…</p>
+        <div id="map-view" hidden>
+          <p id="map-info"></p>
+          <div class="maps-grid">
+            <figure>
+              <figcaption>Reference <span>1,024 rays</span></figcaption>
+              <div class="map-plane">
+                <canvas
+                  tabindex="0"
+                  aria-label="Reference light. Use arrow keys to inspect a cell."
+                  aria-describedby="sample"
+                ></canvas>
+              </div>
+            </figure>
+            <figure>
+              <figcaption>Original <strong id="old-error"></strong></figcaption>
+              <div class="map-plane"><canvas aria-label="Original renderer"></canvas></div>
+            </figure>
+            <figure>
+              <figcaption>Updated <strong id="new-error"></strong></figcaption>
+              <div class="map-plane"><canvas aria-label="Updated renderer"></canvas></div>
+            </figure>
+          </div>
+          <div class="map-legend">
+            <output id="sample"></output>
+            <div id="ramp"><span>0%</span><i></i><span>20%+</span></div>
+          </div>
+          <p id="map-caption"></p>
+        </div>
+      </section>
       <section class="method">
         <h2>How to read the comparison</h2>
         <div>
@@ -176,10 +219,10 @@
             filtering.
           </p>
           <p>
-            The frame test alternates the two versions on the same software adapter. It times each
-            submission through queue completion. Select Balanced to include the cost of the new rough
-            reflection and sun filters. The images above use Balanced. Performance keeps a simpler
-            reflection and shadow path.
+            The frame test alternates the two versions on the same adapter. It times each submission through
+            queue completion. Select Balanced to include the cost of the new rough reflection and sun
+            filters. The images above use Balanced. Performance keeps a simpler reflection and shadow path.
+            Hardware performance will vary.
           </p>
         </div>
       </section>

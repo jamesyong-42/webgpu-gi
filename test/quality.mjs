@@ -219,6 +219,8 @@ async function setup({ shader, density, shadow, samples, rounds, prefix }) {
     };
   };
   globalThis.finishTests = () => r.destroy();
+  const info = r.adapterInfo;
+  return [info?.vendor, info?.architecture, info?.description].filter(Boolean);
 }
 
 // Apply the same separable 1-2-1 stencil on each receiver in both solutions
@@ -267,7 +269,7 @@ await inBrowser(
   async (page, url) => {
     if (baseline) await mountCheckout(page, url, baseline, 'baseline/');
     await page.goto(url + 'src/math.js');
-    await page.evaluate(setup, {
+    const adapter = await page.evaluate(setup, {
       shader: baseline ? null : shader,
       density,
       shadow,
@@ -299,6 +301,20 @@ await inBrowser(
         // Also measure the renderer's actual display filter, including any
         // smoothing bias, against the unsmoothed high-sample light field.
         phases.displayed = metrics(a.displayed, ref.settled);
+        // Preserve the actual measurements used for the interactive maps.
+        // Store just the settled fields of the standard Balanced run.
+        if (balanced && batches === 24) {
+          const filename = output + 'fields-' + id + (baseline ? '-baseline' : '') + '.json';
+          await writeFile(
+            filename,
+            JSON.stringify({
+              adapter,
+              layout: ref.layout,
+              raw: a.settled,
+              displayed: a.displayed,
+            })
+          );
+        }
         stats[batches * 4] = phases;
         console.error(new Date().toISOString(), id, batches * 4, phases.settled.filtered);
       }

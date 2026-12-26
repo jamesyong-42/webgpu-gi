@@ -3,6 +3,7 @@
 import { inBrowser } from './browser.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { unpackFields, compareFields } from '../study/fields.js';
 
 const data = async (name) =>
   JSON.parse(await readFile(new URL('../docs/' + name + '.json', import.meta.url)));
@@ -17,7 +18,8 @@ await inBrowser(async (page, url) => {
   const link = page.locator('#still-controls .study-link');
   assert(await link.isVisible());
   assert.equal(await link.getAttribute('href'), 'study/?scene=atrium');
-  await page.goto(url + 'study/?scene=atrium');
+  await page.goto(url + 'study?scene=atrium');
+  assert.equal(page.url(), url + 'study/?scene=atrium');
   await page.locator('#memory strong').waitFor();
   const wipe = page.locator('#wipe');
   assert.equal(await page.locator('#name').innerText(), 'The Atrium');
@@ -36,6 +38,13 @@ await inBrowser(async (page, url) => {
       [url + 'assets/' + scene + '-full.jpg', 1440, 810],
       [url + 'study/original-' + scene + '.jpg', 1440, 810],
     ]);
+    await page.locator('#map-view[data-scene="' + scene + '"]').waitFor();
+    const { rectangles } = quality.balanced.layouts[scene];
+    const response = await page.request.get(url + 'study/' + scene + '.bin');
+    const buffer = new Uint8Array(await response.body());
+    const fields = unpackFields(buffer.buffer, quality.balanced.candidate[scene].receivers);
+    const surfaces = page.locator('#surface');
+    assert.equal(await surfaces.locator('option').count(), rectangles.length);
     for (const field of ['raw', 'displayed']) {
       await page.locator('#field').selectOption(field);
       const values = keys.map((key) => {
@@ -44,7 +53,43 @@ await inBrowser(async (page, url) => {
         return (value.normalizedRMSE * 100).toFixed(2) + '%';
       });
       assert.deepEqual(await labels('#lighting'), values);
+      const suffix = field === 'raw' ? 'Raw' : '';
+      const original = fields['original' + suffix],
+        updated = fields['updated' + suffix];
+      const measurements = [original, updated].map(
+        (v) => (100 * compareFields(fields.reference, v).error).toFixed(2) + '%'
+      );
+      assert.deepEqual(measurements, values);
+      let start = 0;
+      for (const [index, [, , w, h]] of rectangles.entries()) {
+        await surfaces.selectOption(String(index));
+        const slice = (a) => a.subarray(start, start + 3 * w * h);
+        const errors = [original, updated].map(
+          (v) => (100 * compareFields(slice(fields.reference), slice(v)).error).toFixed(2) + '%'
+        );
+        assert.deepEqual(await labels('#map-view'), errors);
+        const size = await page
+          .locator('canvas')
+          .first()
+          .evaluate((el) => [el.width, el.height]);
+        assert.deepEqual(size, [Math.max(w, h), Math.min(w, h)]);
+        start += w * h * 3;
+      }
+      assert.equal(start, fields.reference.length);
     }
+    await page.locator('#map-mode').selectOption('raw-light');
+    assert(await page.locator('#ramp').isHidden());
+    assert.equal(await page.locator('#field').inputValue(), 'raw');
+    const initialCell = await page.locator('#sample').textContent();
+    const map = page.locator('.map-plane canvas').first();
+    await map.press('ArrowRight');
+    assert.notEqual(await page.locator('#sample').textContent(), initialCell);
+    await map.press('ArrowLeft');
+    assert.equal(await page.locator('#sample').textContent(), initialCell);
+    await map.click({ position: { x: 1, y: 1 } });
+    assert.match(await page.locator('#sample').textContent(), /^Cell 1, 1 /);
+    await page.locator('#map-mode').selectOption('displayed');
+    assert(await page.locator('#ramp').isVisible());
     for (const preset of ['performance', 'balanced']) {
       const toggle = page.locator('[data-timing="' + preset + '"]');
       await toggle.click();
@@ -52,6 +97,8 @@ await inBrowser(async (page, url) => {
       for (const phase of ['motion', 'relight', 'divider', 'exposure', 'camera']) {
         await page.locator('#phase').selectOption(phase);
         const result = paired[preset][scene][phase];
+        const tally = result.faster + ' of ' + paired[preset][scene].samples + ' pairs';
+        assert((await page.locator('#timing-note').innerText()).includes(tally));
         assert.deepEqual(
           await labels('#timing'),
           keys.map((k) => result[k].wallMs.median.toFixed(1) + ' ms')

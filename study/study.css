@@ -337,6 +337,96 @@ select {
   font-weight: 500;
   color: #efefef;
 }
+.maps {
+  margin-top: clamp(30px, 4vw, 68px);
+  border-top: 1px solid var(--rule);
+  padding-top: 32px;
+}
+.map-controls,
+.map-controls div,
+.maps-grid figcaption,
+.map-legend,
+#ramp:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.map-controls h2 {
+  font-weight: 550;
+  font-size: clamp(22px, 2.3vw, 30px);
+}
+.maps p,
+.map-legend {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.maps-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+  margin: 24px 0 17px;
+}
+.maps-grid figcaption,
+.map-legend {
+  font-variant-numeric: tabular-nums;
+}
+.maps-grid figcaption {
+  gap: 4px;
+  padding-bottom: 8px;
+}
+.maps-grid figcaption span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.maps-grid strong {
+  font-weight: 550;
+}
+#new-error {
+  color: var(--orange);
+}
+.map-plane {
+  position: relative;
+  border-radius: 7px;
+  background: #191c20;
+}
+.map-plane canvas {
+  display: block;
+  width: 100%;
+  border-radius: inherit;
+  image-rendering: pixelated;
+  cursor: crosshair;
+}
+.map-plane::after {
+  content: '';
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid white;
+  box-shadow:
+    0 0 0 1px #000b,
+    inset 0 0 0 1px #000b;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.map-legend {
+  font-size: 13px;
+  color: #d4d5d6;
+}
+#ramp i {
+  width: clamp(110px, 15vw, 200px);
+  height: 8px;
+  border-radius: 3px;
+}
+#map-caption {
+  font-size: 13px;
+  max-width: 100ch;
+}
 .method {
   margin-top: clamp(30px, 4vw, 68px);
   padding: 36px 0;
@@ -362,6 +452,13 @@ footer {
   font-size: 14px;
 }
 @media (max-width: 1020px) {
+  .maps-grid {
+    gap: 16px;
+  }
+  .maps {
+    margin-top: 0;
+    padding: 24px 0 12px;
+  }
   .layout {
     display: block;
   }
@@ -380,6 +477,31 @@ footer {
   }
 }
 @media (max-width: 720px) {
+  .map-controls div {
+    width: 100%;
+    gap: 6px;
+  }
+  .map-controls select {
+    flex: 1;
+    padding: 7px 4px;
+    min-width: 0;
+  }
+  .maps-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 12px;
+  }
+  .maps-grid figure:first-child {
+    grid-column: 1/-1;
+    width: 68%;
+    margin: auto;
+  }
+  .maps-grid figcaption,
+  .maps-grid figcaption span {
+    font-size: 13px;
+  }
+  .maps p {
+    font-size: 13px;
+  }
   .source {
     display: none;
   }
