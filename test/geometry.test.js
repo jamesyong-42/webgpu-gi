@@ -39,7 +39,11 @@ test('basis is orthonormal and right handed', () => {
 for (const { name, objects } of scenes) {
   test(name + ' has bounded, traversable BVH leaves', () => {
     const { nodes, data } = buildBvh(objects);
-    assert.equal(nodes.length, objects.length * 2 - 1);
+    const full = buildBvh(objects, { compact: false }).nodes;
+    assert.equal(full.length, objects.length * 2 - 1);
+    assert(nodes.length < full.length);
+    const leaves = (all) => all.filter((n) => n.id !== 0xffffffff).map((n) => n.id);
+    assert.deepEqual(leaves(nodes), leaves(full));
     const words = new Uint32Array(data.buffer);
     const ids = new Set();
     nodes.forEach(({ lo, hi, id, escape }, i) => {
@@ -48,12 +52,13 @@ for (const { name, objects } of scenes) {
       assert.equal(words[8 * i + 7], escape);
       assert(escape > i && escape <= nodes.length);
       if (id === 0xffffffff) {
-        const l = nodes[i + 1],
-          r = nodes[l.escape];
-        assert.equal(r.escape, escape);
+        const children = [];
+        for (let k = i + 1; k < escape; k = nodes[k].escape) children.push(nodes[k]);
+        assert(children.length >= 2);
+        assert.equal(children.at(-1).escape, escape);
         for (let axis = 0; axis < 3; axis++) {
-          assert.equal(lo[axis], Math.min(l.lo[axis], r.lo[axis]));
-          assert.equal(hi[axis], Math.max(l.hi[axis], r.hi[axis]));
+          assert.equal(lo[axis], Math.min(...children.map((c) => c.lo[axis])));
+          assert.equal(hi[axis], Math.max(...children.map((c) => c.hi[axis])));
         }
       } else {
         const aligned = objects[id].kind === BOX && objects[id].axes.every((axis, k) => axis[k] === 1);
@@ -132,4 +137,36 @@ test('sample only static, purely emissive boxes with a card on the broad side', 
   for (let i = 0; i < b.objects.length; i++) assert.equal(packed[28 * i + 15], keys[i]);
   for (let i = 0; i < 70; i++) b.box([0, 0, 0], [1, 1, 0.1], emitter);
   assert.equal(buildPanels(scene, true).count, 63);
+});
+
+test('collapsed ranges minimize expected box tests across every cut of a small tree', () => {
+  const b = sceneBuilder();
+  for (let i = 0; i < 9; i++) {
+    b.box([i % 3, Math.floor(i / 3), i % 2], [1 + (i % 2), 1, 2], { albedo: [1, 1, 1] });
+  }
+  const binary = buildBvh(b.objects, { compact: false }).nodes;
+  const compact = buildBvh(b.objects).nodes;
+  const area = (node) => {
+    const [x, y, z] = sub(node.hi, node.lo);
+    return x * y + y * z + x * z;
+  };
+  // Enumerate the 256 subsets of the original eight internal nodes.
+  // Every retained node contributes its closest retained ancestor's area.
+  function cost(nodes, mask) {
+    const stack = [];
+    let total = 0;
+    for (const [index, node] of nodes.entries()) {
+      while (stack.length && index >= stack.at(-1).escape) stack.pop();
+      if (node.id === 0xffffffff) {
+        const retain = mask & 1;
+        mask >>>= 1;
+        if (!retain) continue;
+      }
+      total += area(stack.at(-1) ?? binary[0]);
+      if (node.id === 0xffffffff) stack.push(node);
+    }
+    return total;
+  }
+  const best = Math.min(...Array.from({ length: 256 }, (_, mask) => cost(binary, mask)));
+  assert.equal(cost(compact, 255), best);
 });

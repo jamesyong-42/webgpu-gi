@@ -19,11 +19,11 @@ for (const scene of scenes) {
       assert.equal(words[a + 3], new Uint32Array(initial.buffer)[a + 3]);
       assert.equal(words[a + 7], node.escape);
       if (node.id === 0xffffffff) {
-        const l = a + 8,
-          r = tree.nodes[i + 1].escape * 8;
+        const children = [];
+        for (let k = i + 1; k < node.escape; k = tree.nodes[k].escape) children.push(k * 8);
         for (let j = 0; j < 3; j++) {
-          assert.equal(updated[a + j], Math.min(updated[l + j], updated[r + j]));
-          assert.equal(updated[a + 4 + j], Math.max(updated[l + 4 + j], updated[r + 4 + j]));
+          assert.equal(updated[a + j], Math.min(...children.map((c) => updated[c + j])));
+          assert.equal(updated[a + 4 + j], Math.max(...children.map((c) => updated[c + 4 + j])));
         }
       } else {
         const o = objects[node.id];

@@ -146,11 +146,60 @@ export function leafWord(id, object) {
   return identity ? (id | 0x80000000) >>> 0 : id;
 }
 
+// The GPU tests one bound at a time, so it has no fixed branching factor.
+// A box test costs the area of its nearest retained parent in the SAH
+// model. Keeping a node pays for one test but may skip all of its children.
+// Removing it promotes its children, retaining the exact leaf order.
+function collapse(binary) {
+  const area = binary.map(({ lo, hi }) => {
+    const [x, y, z] = hi.map((v, j) => v - lo[j]);
+    return x * y + y * z + z * x;
+  });
+  const subtrees = [];
+  function best(i, parentArea) {
+    if (binary[i].id === 0xffffffff) {
+      const l = i + 1,
+        r = binary[l].escape;
+      // Costs below a retained node are independent of its parent.
+      if (!subtrees[i]) {
+        const left = best(l, area[i]),
+          right = best(r, area[i]);
+        subtrees[i] = { left, right, cost: left.cost + right.cost };
+      }
+      const saved = subtrees[i];
+      const cost = parentArea + saved.cost;
+      // Promotion must test at least two children at the parent level.
+      if (cost >= 2 * parentArea) {
+        const left = best(l, parentArea),
+          right = best(r, parentArea);
+        const promoted = left.cost + right.cost;
+        if (promoted <= cost) return { left, right, cost: promoted };
+      }
+      return { index: i, left: saved.left, right: saved.right, cost };
+    }
+    return { index: i, cost: parentArea };
+  }
+  const result = [];
+  function flatten(plan) {
+    const node = plan.index === undefined ? null : binary[plan.index];
+    if (node) result.push(node);
+    if (plan.left) {
+      flatten(plan.left);
+      flatten(plan.right);
+    }
+    if (node) node.escape = result.length;
+  }
+  // Allow several top-level ranges. All scene rays start inside the
+  // enclosing box, so testing that box would not reject any of them.
+  flatten(best(0, area[0]));
+  return result;
+}
+
 // Surface-area heuristic. Store nodes in traversal order with a forward skip
 // for a missed subtree so a shader invocation never needs a private stack.
-export function buildBvh(objects) {
+export function buildBvh(objects, { compact = true } = {}) {
   if (!objects.length) throw Error('A scene must contain an object');
-  const nodes = [];
+  const binary = [];
   function areas(ids) {
     const lo = [Infinity, Infinity, Infinity],
       hi = [-Infinity, -Infinity, -Infinity];
@@ -167,7 +216,7 @@ export function buildBvh(objects) {
   function visit(ids) {
     const n = ids.length;
     const node = { ...bounds(objects, ids), id: n === 1 ? ids[0] : 0xffffffff };
-    nodes.push(node);
+    binary.push(node);
     if (n > 1) {
       let best = Infinity,
         split,
@@ -188,9 +237,10 @@ export function buildBvh(objects) {
       visit(order.slice(0, split));
       visit(order.slice(split));
     }
-    node.escape = nodes.length;
+    node.escape = binary.length;
   }
   visit(objects.map((_, i) => i));
+  const nodes = compact ? collapse(binary) : binary;
   const data = new Float32Array(nodes.length * 8);
   const words = new Uint32Array(data.buffer);
   nodes.forEach(({ lo, hi, id, escape }, i) => {

@@ -11,6 +11,7 @@ import { validateGloss } from './gloss.mjs';
 import { validateFootprints } from './footprint.mjs';
 import { validateShadows } from './shadows.mjs';
 import { validateTubes } from './tubes.mjs';
+import { validateTraversal } from './traversal.mjs';
 import { validateFiltering } from './filter.mjs';
 import { validateEdits } from './edits.mjs';
 
@@ -29,6 +30,7 @@ await inBrowser(
     console.log('Procedural tile coverage', await page.evaluate(validateFootprints));
     console.log('Directional sunlight and inclined receivers', await page.evaluate(validateShadows));
     console.log('Closed sculpture chart joins', await page.evaluate(validateTubes));
+    console.log('Binary and compact traversal', await page.evaluate(validateTraversal));
     console.log('Visible reflection queue', await page.evaluate(validateReflections));
     console.log('Card filtering and thin dividers', await page.evaluate(validateFiltering));
     console.log('Display reuse versus full shading', await page.evaluate(validateEdits));

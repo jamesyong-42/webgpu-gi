@@ -23,19 +23,23 @@ export function motionAt(scene, progress) {
   return { objects, uniform };
 }
 
-// Children follow their parent in depth-first order. Updating in reverse
-// refits all bounds in O(n), preserving the threaded traversal indices.
+// Children follow their parent in depth-first order. Follow escape indices
+// between siblings to refit nodes of any width in O(n).
 export function refit(tree, objects) {
   const { nodes, data } = tree;
   const words = new Uint32Array(data.buffer);
   for (let i = nodes.length - 1; i >= 0; i--) {
     const { id } = nodes[i];
     if (id === 0xffffffff) {
-      const a = (i + 1) * 8,
-        b = nodes[i + 1].escape * 8;
       for (let k = 0; k < 3; k++) {
-        data[i * 8 + k] = Math.min(data[a + k], data[b + k]);
-        data[i * 8 + k + 4] = Math.max(data[a + k + 4], data[b + k + 4]);
+        let lo = Infinity,
+          hi = -Infinity;
+        for (let j = i + 1; j < nodes[i].escape; j = nodes[j].escape) {
+          lo = Math.min(lo, data[j * 8 + k]);
+          hi = Math.max(hi, data[j * 8 + k + 4]);
+        }
+        data[i * 8 + k] = lo;
+        data[i * 8 + k + 4] = hi;
       }
     } else {
       data.set(objects[id].lo, i * 8);
