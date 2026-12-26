@@ -140,12 +140,25 @@ export async function validateReflections() {
     if (r.image !== image || r.memoryBytes.screen !== bytes + 8 * width * rows)
       throw Error('Unexpected new targets for rough reflections');
     r.draw(state);
-    const first = rms((await readFrame(r)).data);
+    const frame = (await readFrame(r)).data;
+    const first = rms(frame);
     for (let i = 1; i < 8; i++) r.draw(state);
     const settled = rms((await readFrame(r)).data);
     const stats = { checked, sharp, first, settled };
     if (!(first < sharp && settled < first && settled < 0.05))
       throw Error('Rough reflection error ' + JSON.stringify(stats));
+    // Move the sun while its intensity stays zero. Repeated history
+    // resets must not make a fixed reflected strip flicker.
+    let change = 0;
+    for (let j = 0; j < 8; j++) {
+      const angle = (j + 1) * 0.01;
+      state.lighting.sun = [Math.sin(angle), Math.cos(angle), 0];
+      r.draw(state);
+      const next = (await readFrame(r)).data;
+      for (let i = 0; i < next.length; i += 4) change += (frame[i] - next[i]) ** 2;
+    }
+    stats.resetRMS = Math.sqrt(change / (width * rows * 8));
+    if (stats.resetRMS > 0.01) throw Error('Flickering reflection ' + JSON.stringify(stats));
     state.lighting.emission = 0;
     r.draw(state);
     const off = (await readFrame(r)).data;

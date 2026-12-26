@@ -588,7 +588,11 @@ export class Renderer {
       dot(look, previous.look) > 0.99 &&
       Math.hypot(...sub(eye, previous.eye)) < camera.radius * 0.15 &&
       Math.abs(camera.fov - previous.fov) < 3;
-    const sample = (tracking ? this.drawCount : samples) % jitter.length;
+    // Keep random screen samples in phase with the camera jitter. Without
+    // history, an edit cannot average out a new draw of the same reflection.
+    // A tracked camera still advances through the interlaced sequence.
+    const phase = tracking ? this.drawCount : samples;
+    const sample = phase % jitter.length;
     const shift = mul(jitter[sample], 1 / 16);
     // A lighting-only edit restarts the same subpixel sample. Its depth,
     // object IDs and normals are still valid at exactly that projection.
@@ -641,7 +645,7 @@ export class Renderer {
       ...this.transform,
       ...this.sweep,
       state.glow,
-      this.drawCount,
+      phase,
       Number(state.reflections),
       Number(moved && this.initialized === this.batches),
       ...(this.reprojected ? previous.projection : new Float32Array(16)),
