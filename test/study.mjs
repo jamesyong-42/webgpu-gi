@@ -10,6 +10,7 @@ const data = async (name) =>
 const quality = await data('quality');
 const paired = await data('paired');
 const profiles = await data('profiles');
+const paths = await data('paths');
 const keys = ['baseline', 'candidate'];
 await inBrowser(async (page, url) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined }));
@@ -39,6 +40,7 @@ await inBrowser(async (page, url) => {
       [url + 'study/original-' + scene + '.jpg', 1440, 810],
     ]);
     await page.locator('#map-view[data-scene="' + scene + '"]').waitFor();
+    assert.equal(await page.locator('#reference').isVisible(), scene === 'cornell');
     const { rectangles } = quality.balanced.layouts[scene];
     const response = await page.request.get(url + 'study/' + scene + '.bin');
     const buffer = new Uint8Array(await response.body());
@@ -130,6 +132,43 @@ await inBrowser(async (page, url) => {
     assert.equal(await page.locator('#zoom').getAttribute('aria-pressed'), 'true');
     await page.locator('#zoom').click();
   }
+  // The CPU check samples 241 points outside other solids across four surfaces.
+  // Verify all 16 error labels against the tracer's own aggregate statistics.
+  const reference = page.locator('#reference');
+  await reference.selectOption('paths');
+  assert.equal(new URL(page.url()).searchParams.get('reference'), 'paths');
+  for (const [id, stats] of paths.surfaces.entries()) {
+    await page.locator('#surface').selectOption(String(id));
+    const description = await page.locator('#map-info').innerText();
+    assert(description.startsWith(stats.receivers + ' points'));
+    assert(description.includes(paths.pathsPerReceiver.toLocaleString('en-US')));
+    for (const [mode, suffix] of [
+      ['displayed', ''],
+      ['raw', 'Raw'],
+    ]) {
+      await page.locator('#map-mode').selectOption(mode);
+      assert.deepEqual(
+        await labels('#map-view'),
+        ['original', 'updated'].map((key) => (100 * stats[key + suffix].normalizedRMSE).toFixed(2) + '%')
+      );
+    }
+  }
+  await page.goto(url + 'study/?scene=cornell&reference=paths#map-title');
+  await page.reload();
+  await page.locator('#map-view[data-scene="cornell"]').waitFor();
+  assert.equal(await reference.inputValue(), 'paths');
+  const canvas = page.locator('canvas').first();
+  const first = paths.receivers[0];
+  const rgb = first.A.map((v, k) => ((v + first.B[k]) / 2).toFixed(3)).join(' / ');
+  await canvas.click({ position: { x: 1, y: 1 } });
+  assert.equal(await page.locator('.linear').first().innerText(), rgb);
+  for (let n = 0; n < 6; n++) await canvas.press('ArrowRight');
+  assert.match(await page.locator('#sample').innerText(), /Excluded/);
+  assert.deepEqual(await page.locator('.linear').allTextContents(), Array(3).fill('No sample'));
+  await reference.selectOption('atlas');
+  assert.equal(new URL(page.url()).searchParams.has('reference'), false);
+  assert.equal(await canvas.evaluate((c) => c.width), 64);
+  await reference.selectOption('paths');
   for (const [width, height] of [
     [1440, 900],
     [1024, 768],

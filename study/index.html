@@ -178,7 +178,13 @@
           <p id="map-info"></p>
           <div class="maps-grid">
             <figure>
-              <figcaption>Reference <span>1,024 rays</span></figcaption>
+              <figcaption>
+                Reference <span id="atlas-source">1,024 rays</span>
+                <select id="reference" aria-label="Reference lighting" hidden>
+                  <option value="atlas">1,024 rays</option>
+                  <option value="paths">CPU paths</option>
+                </select>
+              </figcaption>
               <div class="map-plane">
                 <canvas
                   tabindex="0"
@@ -186,14 +192,17 @@
                   aria-describedby="sample"
                 ></canvas>
               </div>
+              <span class="linear"></span>
             </figure>
             <figure>
               <figcaption>Original <strong id="old-error"></strong></figcaption>
               <div class="map-plane"><canvas aria-label="Original renderer"></canvas></div>
+              <span class="linear"></span>
             </figure>
             <figure>
               <figcaption>Updated <strong id="new-error"></strong></figcaption>
               <div class="map-plane"><canvas aria-label="Updated renderer"></canvas></div>
+              <span class="linear"></span>
             </figure>
           </div>
           <div class="map-legend">
@@ -216,7 +225,8 @@
             Lower values are better for lighting error and frame time. Lighting error is normalized RMS
             error in linear RGB on selected surfaces before exposure and tone mapping. The reference shares
             the renderer’s geometry and materials. Choose Raw to inspect the estimate before spatial
-            filtering.
+            filtering. In Color Study, choose <b>CPU paths</b> under Reference for an independent comparison
+            at 241 points. The CPU traces each bounce through the scene without a surface cache.
           </p>
           <p>
             The frame test alternates the two versions on the same adapter. It times each submission through
@@ -234,6 +244,7 @@
           >Validation notes</a
         >
         <a href="../docs/quality.json">Light data</a>
+        <a href="../docs/paths.json">CPU paths</a>
         <a href="../docs/paired.json">Timings</a>
         <a href="../docs/profiles.json">Memory data</a>
       </footer>

@@ -24,12 +24,15 @@ export function unpackFields(buffer, receivers) {
 
 // Normalize every texel on a surface by the same RMS reference level.
 // This keeps a dark corner from dominating because its local value is tiny.
-export function compareFields(reference, estimate) {
-  const count = reference.length / 3;
-  let energy = 0,
+export function compareFields(reference, estimate, valid) {
+  const size = reference.length / 3;
+  let count = 0,
+    energy = 0,
     sum = 0;
-  const errors = new Float32Array(count);
-  for (let i = 0; i < count; i++) {
+  const errors = new Float32Array(size);
+  for (let i = 0; i < size; i++) {
+    if (valid && !valid[i]) continue;
+    count++;
     let sq = 0;
     for (let j = 3 * i; j < 3 * i + 3; j++) {
       energy += reference[j] ** 2;
@@ -41,6 +44,43 @@ export function compareFields(reference, estimate) {
   }
   const level = Math.sqrt(energy / count);
   if (!(level > 0 && Number.isFinite(sum))) throw Error('Invalid reference energy');
-  for (let i = 0; i < count; i++) errors[i] /= level;
+  for (let i = 0; i < size; i++) errors[i] /= level;
   return { error: Math.sqrt(sum / energy), errors };
+}
+
+// The CPU tracer evaluates one texel center in each of 8 × 8 strata.
+// Preserve empty strata. A sample inside another solid has no meaningful
+// incident light, and must not contribute to the RMS denominator.
+export const pathGridSize = 8;
+export function pathGrids(layout, fields, paths) {
+  if (paths.signature !== layout.signature || paths.scene !== layout.id)
+    throw Error('Unrelated path measurements');
+  const points = new Map(paths.receivers.map((point) => [point.index, point]));
+  const n = pathGridSize;
+  let first = 0,
+    matched = 0;
+  const grids = layout.rectangles.map(([, , w, h], id) => {
+    const samples = Object.fromEntries(planes.map((key) => [key, new Float64Array(3 * n * n)]));
+    const valid = new Uint8Array(n * n);
+    for (let i = 0; i < n * n; i++) {
+      const x = Math.floor((((i % n) + 0.5) * w) / n);
+      const y = Math.floor(((Math.floor(i / n) + 0.5) * h) / n);
+      const index = first + y * w + x;
+      const point = points.get(index);
+      if (!point) continue;
+      if (point.id !== id) throw Error('Path on the wrong surface');
+      valid[i] = 1;
+      matched++;
+      for (const key of planes) {
+        for (let k = 0; k < 3; k++) {
+          samples[key][3 * i + k] =
+            key === 'reference' ? (point.A[k] + point.B[k]) / 2 : fields[key][3 * index + k];
+        }
+      }
+    }
+    first += w * h;
+    return { samples, valid, stats: paths.surfaces[id] };
+  });
+  if (matched !== paths.receivers.length) throw Error('Path outside the sampled grid');
+  return { grids, pathsPerPoint: paths.pathsPerReceiver };
 }

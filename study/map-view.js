@@ -1,7 +1,8 @@
-import { compareFields, unpackFields } from './fields.js';
+import { compareFields, pathGrids, pathGridSize, unpackFields } from './fields.js';
 
 const $ = (name) => document.getElementById(name);
 const canvases = [...document.querySelectorAll('.map-plane canvas')];
+const readings = [...document.querySelectorAll('.maps-grid .linear')];
 // Must match the receiver order in test/quality.mjs.
 const names = {
   atrium: ['Pool surface', 'Left walkway', 'Right walkway', 'Back wall', 'Stair wall'],
@@ -27,7 +28,7 @@ let request = 0,
 
 // Rotate portrait charts to use the available width. Each canvas pixel
 // is one measured texel, without interpolation between neighbors.
-function drawMap(canvas, width, height, values, heat) {
+function drawMap(canvas, width, height, values, heat, valid) {
   const turn = height > width;
   canvas.width = turn ? height : width;
   canvas.height = turn ? width : height;
@@ -35,6 +36,10 @@ function drawMap(canvas, width, height, values, heat) {
   const image = ctx.createImageData(canvas.width, canvas.height);
   for (let i = 0; i < width * height; i++) {
     const j = 4 * (turn ? (i % width) * height + height - 1 - Math.floor(i / width) : i);
+    if (valid && !valid[i]) {
+      image.data.set([65, 67, 70, 255], j);
+      continue;
+    }
     if (heat) {
       const x = Math.min(4, values[i] * 20);
       const lo = Math.min(3, Math.floor(x));
@@ -50,64 +55,78 @@ function drawMap(canvas, width, height, values, heat) {
 
 function inspect(x, y) {
   if (!probe) return;
-  const { width, height, reference, original, updated } = probe;
+  const { width, height, valid, values, original, updated } = probe;
   const w = canvases[0].width,
     h = canvases[0].height;
   probe.x = Math.min(w - 1, Math.max(0, x));
   probe.y = Math.min(h - 1, Math.max(0, y));
   const i = height > width ? (height - 1 - probe.x) * width + probe.y : probe.y * width + probe.x;
-  const rgb = Array.from(reference.subarray(3 * i, 3 * i + 3), (v) => v.toFixed(3));
   const grid = document.querySelector('.maps-grid');
   grid.style.setProperty('--x', (100 * (probe.x + 0.5)) / w + '%');
   grid.style.setProperty('--y', (100 * (probe.y + 0.5)) / h + '%');
+  const label = 'Cell ' + (probe.x + 1) + ', ' + (probe.y + 1);
+  if (valid && !valid[i]) {
+    for (const reading of readings) reading.textContent = 'No sample';
+    $('sample').textContent = label + ' · Inside another solid. Excluded from both errors.';
+    return;
+  }
+  for (const [k, v] of values.entries())
+    readings[k].textContent = Array.from(v.subarray(3 * i, 3 * i + 3), (x) => x.toFixed(3)).join(' / ');
   $('sample').textContent =
-    'Cell ' +
-    (probe.x + 1) +
-    ', ' +
-    (probe.y + 1) +
-    ' · RGB ' +
-    rgb.join(' / ') +
-    ' · Original ' +
-    pct(original.errors[i]) +
-    ' · Updated ' +
-    pct(updated.errors[i]);
+    label + ' · Original ' + pct(original.errors[i]) + ' · Updated ' + pct(updated.errors[i]);
 }
 
 function render(reset) {
   if (!source) return;
-  const { layout, fields } = source;
+  const { layout, fields, paths } = source;
   const index = $('surface').selectedIndex;
-  const [, , width, height] = layout.rectangles[index];
+  const grid = $('reference').value === 'paths' && paths ? paths.grids[index] : null;
+  const valid = grid?.valid;
+  const width = grid ? pathGridSize : layout.rectangles[index][2];
+  const height = grid ? pathGridSize : layout.rectangles[index][3];
   const start = layout.rectangles.slice(0, index).reduce((sum, [, , w, h]) => sum + w * h, 0) * 3;
-  const slice = (name) => fields[name].subarray(start, start + 3 * width * height);
+  const slice = (name) =>
+    grid ? grid.samples[name] : fields[name].subarray(start, start + 3 * width * height);
   const option = $('map-mode').value;
   const heat = !option.endsWith('-light');
   const stage = option.startsWith('raw') ? 'Raw' : '';
   const reference = slice('reference');
   const a = slice('original' + stage),
     b = slice('updated' + stage);
-  const original = compareFields(reference, a),
-    updated = compareFields(reference, b);
+  const original = compareFields(reference, a, valid),
+    updated = compareFields(reference, b, valid);
   $('old-error').textContent = pct(original.error);
   $('new-error').textContent = pct(updated.error);
-  drawMap(canvases[0], width, height, reference, false);
-  drawMap(canvases[1], width, height, heat ? original.errors : a, heat);
-  drawMap(canvases[2], width, height, heat ? updated.errors : b, heat);
+  drawMap(canvases[0], width, height, reference, false, valid);
+  drawMap(canvases[1], width, height, heat ? original.errors : a, heat, valid);
+  drawMap(canvases[2], width, height, heat ? updated.errors : b, heat, valid);
   $('ramp').hidden = !heat;
+  const size = grid
+    ? grid.stats.receivers + ' points · ' + paths.pathsPerPoint.toLocaleString('en-US') + ' paths per point'
+    : canvases[0].width + ' × ' + canvases[0].height + ' texels';
   $('map-info').textContent =
-    canvases[0].width +
-    ' × ' +
-    canvases[0].height +
-    ' texels · ' +
+    size +
+    ' · ' +
     (heat
       ? 'Brighter colors show larger errors. Both maps use the same scale.'
       : 'All three lighting maps use the same tone curve.') +
     ' Point, tap or use the arrow keys to inspect a cell.';
+  const description = grid
+    ? 'Each square represents one point on an 8 × 8 grid. Gray squares lie inside other solids and are excluded. Two independent path estimates give an estimated RMS noise of ' +
+      pct(grid.stats.estimatedNoise) +
+      ' on this surface.'
+    : 'These maps include the whole surface, even where other objects hide it.';
   $('map-caption').textContent =
-    'These maps include the whole surface, even where other objects hide it. The headings give RMS error for this surface alone. Each cell shows reference RGB before tone mapping and both errors relative to the surface’s RMS light level.';
-  const x = reset ? Math.floor(canvases[0].width / 2) : probe.x;
-  const y = reset ? Math.floor(canvases[0].height / 2) : probe.y;
-  probe = { width, height, reference, original, updated };
+    description +
+    ' The numbers under each map are linear RGB. The headings show RMS error on this surface. Each cell’s error uses the same reference RMS light level.';
+  let x = reset ? Math.floor(canvases[0].width / 2) : probe.x;
+  let y = reset ? Math.floor(canvases[0].height / 2) : probe.y;
+  if (reset && valid && !valid[y * width + x]) {
+    const first = valid.indexOf(1);
+    x = first % width;
+    y = Math.floor(first / width);
+  }
+  probe = { width, height, values: [reference, a, b], valid, original, updated };
   inspect(x, y);
 }
 
@@ -132,6 +151,22 @@ canvases[0].addEventListener('keydown', (event) => {
 });
 $('surface').onchange = () => render(true);
 $('map-mode').onchange = () => render(false);
+$('reference').onchange = () => {
+  const url = new URL(location.href);
+  if ($('reference').value === 'paths') url.searchParams.set('reference', 'paths');
+  else url.searchParams.delete('reference');
+  history.replaceState(null, '', url);
+  render(true);
+};
+
+async function loadPaths(layout, fields) {
+  if (!cache.has('paths')) {
+    const response = await fetch('../docs/paths.json');
+    if (!response.ok) throw Error('Missing CPU comparison');
+    cache.set('paths', pathGrids(layout, fields, await response.json()));
+  }
+  return cache.get('paths');
+}
 
 export async function selectSurfaceMaps(scene, layout) {
   const ticket = ++request;
@@ -147,8 +182,15 @@ export async function selectSurfaceMaps(scene, layout) {
       const count = layout.rectangles.reduce((sum, [, , w, h]) => sum + w * h, 0);
       cache.set(scene, unpackFields(await response.arrayBuffer(), count));
     }
+    const fields = cache.get(scene);
+    // Keep the atlas usable if the optional CPU comparison is missing.
+    const paths = scene === 'cornell' ? await loadPaths(layout, fields).catch(() => null) : null;
     if (ticket !== request) return;
-    source = { layout, fields: cache.get(scene) };
+    $('reference').hidden = !paths;
+    $('atlas-source').hidden = !!paths;
+    const requested = new URLSearchParams(location.search).get('reference');
+    $('reference').value = paths && requested === 'paths' ? 'paths' : 'atlas';
+    source = { layout, fields, paths };
     render(true);
     $('map-view').hidden = false;
     $('map-view').dataset.scene = scene;

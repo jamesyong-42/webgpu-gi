@@ -375,7 +375,18 @@ select {
 }
 .maps-grid figcaption {
   gap: 4px;
+  min-height: 36px;
   padding-bottom: 8px;
+}
+#reference {
+  padding: 4px 6px;
+}
+.linear {
+  display: block;
+  margin-top: 8px;
+  font-size: clamp(11px, 1.2vw, 13px);
+  color: #c2c3c3;
+  font-variant-numeric: tabular-nums;
 }
 .maps-grid figcaption span {
   color: var(--muted);

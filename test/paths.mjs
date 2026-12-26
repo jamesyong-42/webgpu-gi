@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { scenes, initialState } from '../src/scenes.js';
-import { compareFields, unpackFields } from '../study/fields.js';
+import { compareFields, pathGridSize, unpackFields } from '../study/fields.js';
 import { createPathSampler } from './path-reference.mjs';
 
 const root = process.argv[2] ?? '.';
@@ -41,10 +41,10 @@ for (const [id, [axis, sign]] of sides.entries()) {
   const normal = [0, 0, 0];
   normal[axis] = sign;
   const [a, b] = [0, 1, 2].filter((j) => j !== axis);
-  for (let y = 0; y < 8; y++)
-    for (let x = 0; x < 8; x++) {
-      const i = Math.floor(((x + 0.5) * w) / 8),
-        j = Math.floor(((y + 0.5) * h) / 8);
+  for (let y = 0; y < pathGridSize; y++)
+    for (let x = 0; x < pathGridSize; x++) {
+      const i = Math.floor(((x + 0.5) * w) / pathGridSize),
+        j = Math.floor(((y + 0.5) * h) / pathGridSize);
       const index = first + j * w + i;
       const p = [...o.center];
       p[axis] += sign * (o.half[axis] + 1e-6);
