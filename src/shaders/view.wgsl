@@ -220,6 +220,61 @@ fn cameraDir(pixel: vec2f) -> vec3f {
 const DISK_TURN = TAU * (33. / 80.);
 const DISK_STEP = mat2x2f(cos(DISK_TURN), sin(DISK_TURN), -sin(DISK_TURN), cos(DISK_TURN));
 
+// Directional percentage-closer soft shadows. The light-space separation
+// times the sun's angular radius gives a penumbra radius in shadow UVs.
+// This affects the first visible surface only. The transport cache and
+// secondary rays continue to use the inexpensive central direction.
+fn visibleSun(p: vec3f, n: vec3f, pixel: vec2u) -> f32 {
+  if (frame.sunY.w == 0.) {
+    return sunVisibility(p, n);
+  }
+  let c = dot(n, frame.sun.xyz);
+  if (c <= 0. || all(frame.sunlight.rgb == vec3f(0))) {
+    return 0.;
+  }
+  let q = shadowClip(p);
+  if (max(abs(q.x), abs(q.y)) > 1. || abs(q.z - .5) > .5) {
+    return c;
+  }
+  let uv = q.xy * vec2f(.5, -.5) + .5;
+  let size = f32(textureDimensions(shadow).x);
+  let texel = 1. / size;
+  // The orthographic map has the same world-space scale along all
+  // three axes. Account for receiver depth at each displaced tap.
+  let slope = vec2f(dot(n, frame.sunX.xyz), -dot(n, frame.sunY.xyz)) / max(.03, c);
+  let search = .80 * frame.sunY.w * min(.75, q.z);
+  var sum = 0.;
+  var count = 0.;
+  for (var i = 0; i < 5; i++) {
+    let corner = vec2f(f32(2 * (i & 1) - 1), f32((i & 2) - 1));
+    let at = uv + select(corner * search, vec2f(0), i == 4);
+    let cell = clamp(vec2i(at * size), vec2i(0), vec2i(i32(size) - 1));
+    let delta = (vec2f(cell) + .5) * texel - uv;
+    let gap = q.z + dot(delta, slope) - textureLoad(shadow, cell, 0);
+    if (gap > .00002) {
+      sum += gap;
+      count += 1.;
+    }
+  }
+  let radius = frame.sunY.w * sum / max(1., count);
+  let bias = .00002 + texel * (abs(slope.x) + abs(slope.y));
+  let depth = q.z - bias;
+  let center = textureSampleCompareLevel(shadow, visibility, uv, depth);
+  if ((count == 0. && center == 1.) || (count == 5. && center == 0.) || radius < .6 * texel) {
+    return c * center;
+  }
+  let angle = TAU * temporalZ(pixel, u32(frame.post.y), 0x5bb09ca9u);
+  var step = vec2f(cos(angle), sin(angle));
+  let spread = sqrt(max(0., sq(radius) - .35 * sq(texel)));
+  var lit = 0.;
+  for (var i = 0; i < 8; i++) {
+    let offset = step * (spread * sqrt((f32(i) + .5) * .125));
+    lit += textureSampleCompareLevel(shadow, visibility, uv + offset, depth + dot(offset, slope));
+    step = DISK_STEP * step;
+  }
+  return c * lit * .125;
+}
+
 // Short-range occlusion restores contact detail below a cache texel.
 // It is a display correction to diffuse light only, never a feedback term.
 fn contactVisibility(pixel: vec2f, delta: vec3f, n: vec3f, z: f32) -> f32 {
@@ -289,7 +344,7 @@ fn localLight(pos: vec4f, depth: f32, ray: vec3f, surface: vec4f) -> LocalLight 
   let rough = o.diffuse.w;
   var sunCosine = 0.;
   if (mode != 2u) {
-    sunCosine = sunVisibility(p, n);
+    sunCosine = visibleSun(p, n, vec2u(pos.xy));
   }
   var c = diffuseLighting(o, id, p, sunCosine, color, mode, contact);
   let f0 = mix(vec3f(.04), color, metal);

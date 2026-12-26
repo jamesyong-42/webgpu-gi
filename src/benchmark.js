@@ -64,6 +64,7 @@ export async function benchmark(
     texels: renderer.atlas.texels,
     linkedRaysPerTexel: renderer.active * 4,
     shadowSize: profile.shadow,
+    sunRadius: profile.sunRadius ?? 0,
     allocatedShadowSize: renderer.shadow?.texture.width,
     memoryBytes: renderer.memoryBytes,
     coldStartMs: distribution(warmup),

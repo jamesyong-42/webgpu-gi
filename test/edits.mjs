@@ -63,6 +63,7 @@ export async function validateEdits() {
           ...profiles.eco,
           density: 1,
           shadow: 128,
+          sunRadius: glossy ? profiles.balanced.sunRadius : 0,
           batches: 2,
           haze: true,
           glossy,
