@@ -123,13 +123,24 @@ fn dominant(q: vec3f) -> u32 {
   return select(select(2u, 1u, a.y >= a.z), 0u, a.x >= max(a.y, a.z));
 }
 
+// Select the nearest face in world units on thin boxes. Comparing
+// normalized coordinates amplifies rounding error by the aspect ratio
+// and can put a hit near a shared edge on an unallocated side card.
+fn faceAxis(o: ObjectData, q: vec3f) -> u32 {
+  if (u32(o.center.w) != BOX) {
+    return dominant(q);
+  }
+  let d = abs(abs(q) - 1.) * o.radius.xyz;
+  return select(select(2u, 1u, d.y <= d.z), 0u, d.x <= min(d.y, d.z));
+}
+
 fn faceAxes(q: vec3f, axis: u32) -> vec2f {
   return select(select(q.xy, q.xz, axis == 1u), q.yz, axis == 0u);
 }
 
 fn project(o: ObjectData, id: u32, p: vec3f, atlas: vec2f) -> AtlasSample {
   let q = localPoint(o, p);
-  let axis = dominant(q);
+  let axis = faceAxis(o, q);
   var face = axis * 2u + select(0u, 1u, q[axis] > 0.);
   var uv = faceAxes(q, axis);
   if (u32(o.center.w) == SPHERE) {

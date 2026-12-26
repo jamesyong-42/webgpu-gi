@@ -101,7 +101,22 @@ export async function validateTransport() {
   r.setScene(uniform, profile);
   while (!r.settled) r.draw(state, { computeOnly: true });
   stats.production = maximum(await read(), target);
-  check(stats.production, 0, 0.01, 'settled history');
+  check(stats.production, 0, 0.002, 'settled history');
+  // A sealed room with inward-facing cards has no sky or unallocated
+  // endpoints. Include edge hits on very thin walls in this assertion.
+  const links = d.createBuffer({
+    size: r.links.size,
+    usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+  });
+  const copy = d.createCommandEncoder();
+  copy.copyBufferToBuffer(r.links, 0, links, 0, links.size);
+  d.queue.submit([copy.finish()]);
+  await links.mapAsync(GPUMapMode.READ);
+  const packed = new Uint32Array(links.getMappedRange());
+  stats.sealed = packed.length;
+  for (const link of packed)
+    if ((link & 0x7fff7fff) < 65536) throw Error('Escaped ray in a closed room');
+  links.destroy();
   const agedLinks = r.active;
   state.lighting.emission = 0.97;
   advance(1, false);

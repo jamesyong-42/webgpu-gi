@@ -85,7 +85,7 @@ fn trace(origin: vec3f, ray: vec3f) -> Hit {
 fn hitNormal(o: ObjectData, p: vec3f) -> vec3f {
   let q = localPoint(o, p);
   var n = vec3f(0);
-  let axis = dominant(q);
+  let axis = faceAxis(o, q);
   n[axis] = sign(q[axis]);
   if (u32(o.center.w) == SPHERE) {
     n = q / o.radius.xyz;
