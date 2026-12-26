@@ -107,16 +107,20 @@ The hardware option uses the browser's chosen adapter and rejects a reported sof
 
 The benchmark waits for each submission to finish. It records cold frame costs through the first idle point, then changes only the camera, light, or geometry. The motion sequence is repeated with full retracing as a control. Each phase skips two initial frames. It reports median and nearest-rank p95 wall time plus per-pass timestamps where supported. Pass times exclude CPU work and browser presentation. Wall time includes submission and queue completion. The UI stops submitting when idle, so an idle FPS number would be misleading.
 
-Illustrative software run at [45cc585](https://github.com/jamesyong-42/webgpu-gi/commit/45cc585) using Chromium on a four-core cloud workspace, Color Study at 320 × 180, Performance profile, 13,248 active texels, 48 cached endpoints per texel and 16 measured frames per phase. Both motion phases pool stable samples. This measurement precedes camera reprojection.
+Illustrative software run at [6fd905e](https://github.com/jamesyong-42/webgpu-gi/commit/6fd905e646e436380ecd28e7affde1d68ded816b) using Chromium on a four-core cloud workspace, Color Study at 320 × 180, Performance profile, 13,248 active texels, 48 cached endpoints per texel and 32 measured frames per phase. The orbit phase includes camera reprojection. Both motion phases pool stable samples.
+
+```sh
+SAMPLES=32 npm run benchmark
+```
 
 | Phase | Median completed frame | p95 completed frame | Visibility tracing |
 | --- | ---: | ---: | --- |
-| Orbit | 111.9 ms | 150.2 ms | Skipped |
-| Relight | 140.9 ms | 174.3 ms | Skipped |
-| Move sculpture | 193.5 ms | 221.7 ms | Selective repair |
-| Move sculpture, control | 321.4 ms | 357.3 ms | Full batch |
+| Orbit | 134.0 ms | 173.0 ms | Skipped |
+| Relight | 153.1 ms | 231.2 ms | Skipped |
+| Move sculpture | 227.4 ms | 273.6 ms | Selective repair |
+| Move sculpture, control | 333.1 ms | 373.8 ms | Full batch |
 
-See [the complete benchmark output](swiftshader.json) for the per-pass distributions. SwiftShader executes these shaders on the CPU. These results verify which passes run and show the cost on this host. Hardware frame rates have not been measured.
+Selective repair reduced median frame time by 31.7% compared with retracing the full batch in this run. See [the complete benchmark output](swiftshader.json) for per-pass distributions. SwiftShader executes these shaders on the CPU. Hardware frame rates have yet to be measured.
 
 ## Regenerate the gallery
 
@@ -127,3 +131,9 @@ See [the complete benchmark output](swiftshader.json) for the per-pass distribut
 With FFmpeg and its libx264 encoder installed, run `npm run showcase`. The [capture script](../test/showcase.mjs) renders 96 distinct frames per scene at 1280 × 720 and writes `test/output/showcase.mp4`. Each camera position, light setting, sphere pose and comparison split is evaluated by the gallery renderer. The capture uses the Performance atlas, 2048² shadows and light shafts. The 24 fps playback rate is set during encoding. Measure rendering speed with the benchmark above.
 
 For a quick preview of the shots, use `DRAFT=1 npm run showcase`. This writes nine frames and `test/output/draft.mp4` at 640 × 360. Set `HARDWARE=1` to use the browser's default adapter for either recording.
+
+The [README](../README.md) includes a smaller 8 fps animation. To regenerate it from the full recording, run the following command with FFmpeg's animated WebP encoder available.
+
+```sh
+ffmpeg -y -i test/output/showcase.mp4 -vf 'fps=8,scale=640:-2:flags=lanczos' -c:v libwebp_anim -loop 0 -quality 76 -compression_level 4 docs/walkthrough.webp
+```

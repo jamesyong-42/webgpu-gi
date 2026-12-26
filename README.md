@@ -4,6 +4,15 @@ Move the sun through a sculpture court. Watch a red wall tint a white pedestal. 
 
 ![Sunlight on a red trefoil above a reflecting pool](assets/atrium-full.jpg)
 
+<details>
+<summary>Watch the three scenes in motion (12 seconds)</summary>
+
+![The sun moves across the Atrium, a divider reveals color bleeding in Color Study, and emissive strips light up After Hours](docs/walkthrough.webp)
+
+The renderer drew each frame of this [walkthrough](docs/validation.md#record-a-walkthrough). See the [benchmark results](docs/validation.md#measure-performance) for measured frame times.
+
+</details>
+
 The renderer computes diffuse light in world space. It keeps the endpoints of visibility rays separate from their radiance. A light edit can reuse the paths. A moving object changes those paths, so the renderer refits its acceleration structure and retraces only paths that could meet the sculpture along its motion. A camera orbit can reuse the entire diffuse solution, including light from objects outside the frame.
 
 ## Run
