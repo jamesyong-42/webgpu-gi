@@ -22,7 +22,7 @@ See the [2026 review and experiments](research-2026.md) for the sampling, guidin
 
 ## How much history to keep
 
-In [Incremental Updates for Rapid Glossy Global Illumination](https://www-sop.inria.fr/reves/Basilic/2001/GD01/partialPart.pdf), Granier and Drettakis use spatial indexing to locate light paths affected by motion. Solstice has a simpler case. One known assembly moves inside a bounded volume. A bit per path conservatively identifies possible interactions with that volume, including mirror detours. The GPU gathers flagged indices before retracing.
+In [Incremental Updates for Rapid Glossy Global Illumination](https://www-sop.inria.fr/reves/Basilic/2001/GD01/partialPart.pdf) ([Eurographics 2001](https://doi.org/10.1111/1467-8659.00519)), Granier and Drettakis use spatial indexing to locate light paths affected by motion. Solstice has a simpler case. One known assembly moves inside a bounded volume. A bit per path conservatively identifies possible interactions with that volume, including mirror detours. The GPU gathers flagged indices before retracing.
 
 At the other end of this design choice, Jon Greenberg's [ORCA presentation at SIGGRAPH 2026](https://www.advances.realtimerendering.com/s2026/index.html) describes a radiance cache built entirely within one frame. A transient cache is attractive when geometry changes everywhere and there is little reliable history. In the three Solstice tests, about 89–95% of stored slots are outside the repair set, including the unused diffuse slots on ideal conductors. This makes persistence useful, at the cost of a buffer that grows with both surface area and directional samples.
 
