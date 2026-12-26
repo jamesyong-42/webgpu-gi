@@ -15,7 +15,13 @@ Epic's Lumen separates visibility, surface shading and the final gather. The Web
 
 Epic's [Lumen Performance Guide](https://dev.epicgames.com/documentation/unreal-engine/lumen-performance-guide-for-unreal-engine?lang=en-US) separates scene lighting, screen probe gather and smooth reflections. Scene lighting cost depends on the fraction of surface cache updated. The world-space radiance cache trades probe resolution and updates per frame against responsiveness. Screen probe spacing affects the sharpness of indirect shadows. These settings control different sources of error.
 
-Solstice exposes three comparable costs. In the [benchmark](validation.md#measure-performance), inspect `inject` and `bounce` for scene lighting, `buildLinks` or `collect` and `repair` for visibility, and `shade` for visible pixels and reflection rays. There is no screen probe gather. Increasing the display resolution leaves the number of diffuse rays unchanged. Raising the surface density changes the world-space sample spacing and can reduce the number of stored directions under the fixed memory cap.
+Solstice exposes three comparable costs. In the [benchmark](validation.md#measure-performance), inspect `inject` and `bounce` for scene lighting, `buildLinks` or `collect` and `repair` for visibility, and `shade` for primary visible pixels. The reflection queue uses `polished` or the combination of `sampleGloss`, `filterGlossX` and `resolveGloss`. There is no screen probe gather. Increasing the display resolution leaves the number of diffuse rays unchanged. Raising the surface density changes the world-space sample spacing and can reduce the number of stored directions under the fixed memory cap.
+
+## Later production work
+
+Epic's [Unreal Engine 5.9 release notes](https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-5-9-release-notes?application_version=5.9) discuss the latency of CPU readback for scene updates and GPU-driven cache work. Solstice keeps both its visibility repair count and its reflective-pixel count on the device. A small atomic counter dispatches the necessary workgroups. Timing and validation readbacks are separate from render scheduling.
+
+[The 2025 MegaLights presentation](https://advances.realtimerendering.com/s2025/content/MegaLights_Stochastic_Direct_Lighting_2025.pdf) discusses a related direct lighting problem. The [Solstice experiments](research-2026.md#experiments-in-after-hours) show why choosing a light using a surface tile works here, and where extra visibility tests failed to help.
 
 ## What is specific to this implementation
 

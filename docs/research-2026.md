@@ -1,0 +1,84 @@
+# What changed after the 2026 graphics review
+
+Solstice has two different sampling problems. A point on the wall needs light from many directions, even when the camera cannot see the source. A visible pixel needs an image that stays steady as the camera moves. We evaluated those problems separately. The [measurements](validation.md) compare against the [original gallery](https://github.com/jamesyong-42/webgpu-gi/tree/0e130c4), analytic fixtures and a higher-sample solve.
+
+## Sample the surface cache for the filter that will read it
+
+[Donnelly et al., Filter-adapted spatiotemporal sampling for real-time rendering, 2024](https://arxiv.org/abs/2310.15364) optimize sample correlations for a chosen reconstruction filter. [Wolfe, Donnelly and Halen, 2025](https://jcgt.org/published/0014/01/08/paper.pdf) extend this line of work to importance-sampled distributions. Neighboring errors matter because the renderer averages adjacent points.
+
+Solstice uses a scene-independent [offline optimizer](../tools/sample-mask.mjs). Its variables are shifts of entire progressive R2 sequences on a cosine-weighted hemisphere. Its energy models how often a random plane separates two directions. It accounts for the 3 × 3 binomial filter and averages over prefixes of 4, 8, 16, 24, 48, 96 and 160 directions. The [result](../src/sample-mask.js) takes 2 KiB of GPU storage. A common additional shift per card and 32 × 32 block breaks up repetition. The same lookups regenerate each ray during motion repair. [Tests](../test/sample-mask.test.js) use rectangular lights held out from the optimization.
+
+## Distribute screen samples over space and time
+
+[Ahmed, Pharr and Huang, Z++, SIGGRAPH Asia 2026](https://research.nvidia.com/labs/rtr/publication/ahmed2026zpp/) describe temporal interlacing in Section 4.1. Solstice implements the Morton index permutation and the frame-index operations in equations 3 and 5. [The shader](../src/shaders/common.wgsl) uses a one-dimensional sequence for haze offsets and contact directions, and a scrambled two-dimensional Sobol’ sequence for visible GGX normals and points on emitters.
+
+The temporal pattern interacts with the spatial kernel. The old golden-angle step was close to 3/8 of a turn. Combining it with eight stratified temporal shifts repeated nearly the same directions. Advancing 33/80 of a turn distributes ten taps across eighty angular strata over the cycle. The [browser test](../test/sampling.mjs) evaluates 4,096 synthetic shadow boundaries and checks the actual WGSL output. The [two-dimensional test](../test/gloss.mjs) checks every dyadic rectangle of area 1/16 within aligned 4 × 4 groups and of area 1/8 over eight frames at each pixel.
+
+[Ahmed et al., NILE, SIGGRAPH 2026](https://research.nvidia.com/labs/rtr/publication/ahmed2026nile/) provide a more general way to combine low-dimensional samplers. The gallery has a small fixed set of sampling domains. It uses explicit sequences for each domain and tests their interactions. A complete NILE implementation remains outside this renderer.
+
+### Sunlight and the distance to a blocker
+
+The roof slats in the Atrium cast a long shadow. A fixed shadow-map kernel made its far end as sharp as the contact edge. In Balanced and High, Solstice combines [Fernando's percentage-closer soft shadows](https://download.nvidia.com/developer/presentations/2005/SIGGRAPH/PCSS.pdf) with temporal interlacing. Five depths estimate the mean blocker distance. For a distant light with a fixed apparent radius the projected filter radius is proportional to this distance. The shader accounts for the receiver's slope at each sample so an inclined floor does not falsely shadow itself.
+
+Uniform regions and tiny penumbrae keep one bilinear comparison. A partially occluded pixel uses eight rotated samples over the solar disk. The [analytic test](validation.md#sun-disk) checks both the first frame and the eight-frame average. A sparse search can miss a narrow blocker or combine objects at very different depths. Reflected light, haze and indirect transport still sample the center of the sun.
+
+## Make narrow emitters easier to find
+
+A bright strip can contribute substantial light while occupying very little of the hemisphere. [Peters, BRDF Importance Sampling for Polygonal Lights, SIGGRAPH 2021](https://momentsingraphics.de/Siggraph2021.html) describes sampling convex lights according to their BRDF-weighted contribution. [Narkowicz and Costa, MegaLights, SIGGRAPH 2025 course](https://advances.realtimerendering.com/s2025/content/MegaLights_Stochastic_Direct_Lighting_2025.pdf) discuss light selection, wasted shadow rays and the interaction between sampling and denoising.
+
+The [panel sampler](../src/shaders/panels.wgsl) uses a simpler distribution appropriate to static rectangles. A compute pass estimates each panel's contribution to a 4 × 4 surface tile. It retains a uniform component so every eligible light stays reachable. Three cosine rays and one ray aimed at a selected panel share the same four-link budget. A balance heuristic accounts for both ways of reaching that panel. Each ray tests full scene visibility. The selected panel and its weight fit in the existing four bytes, allowing brightness edits without tracing again.
+
+### Experiments in After Hours
+
+These are normalized RGB errors in percent against the same 1,024-direction solve, with identical binomial filtering of each solution. The comparison uses a reduced-density atlas. The choice of sampler used this scene for tuning. The separate narrow-emitter test uses an analytic integral.
+
+| Proposal | 48 rays | 96 rays | 160 rays |
+| --- | ---: | ---: | ---: |
+| Four cosine rays with the optimized shifts and final solve | 6.02 | 4.18 | 3.31 |
+| Three cosine rays and a uniformly chosen panel | 6.05 | 3.96 | 2.90 |
+| Weight panels by estimated incident energy | 5.53 | 3.52 | 2.69 |
+| Also test visibility to the panel center at setup | 5.50 | 3.64 | 2.79 |
+| Two cosine rays and two panel rays with energy weights | 5.91 | 3.80 | 2.84 |
+| **Three cosine rays, stratified panel choice and separate 2D points (selected)** | **5.42** | **3.43** | **2.64** |
+
+The center test can miss a partly visible light. Sampling four points along the panel for visibility also cost more and gave 5.49%, 3.64% and 2.81%. The selected distribution uses four geometric quadrature points with no extra visibility rays. A rotating one-dimensional shift chooses the panel, independently of the two-dimensional pattern on it.
+
+[Chen et al., Spatial Multiple Importance Sampling for Real-Time Irradiance Probes, IEEE TVCG 2026](https://doi.org/10.1109/TVCG.2026.3669877) reuse intersections among probes and address the visibility changes that follow. Solstice shares a proposal across a tile. Every texel traces its own connections, so moving a sample between two receivers never silently changes its visibility.
+
+## Preserve detail when the rays agree
+
+Smoothing the reference and the candidate equally isolates sampling error. Comparing the displayed field with the unsmoothed reference exposed a second problem. In After Hours, the binomial kernel spread light from the strips across sharp changes in irradiance. At 96 directions in the reduced-density test, the error was 8.38% on the raw solution and 17.57% after that blur.
+
+[Rousselle, Manzi and Zwicker, 2013](https://www.cs.umd.edu/~zwicker/publications/RDFC-CGF13.pdf) estimate uncertainty by splitting Monte Carlo data into two buffers. [Schied et al., SVGF, HPG 2017](https://research.nvidia.com/labs/rtr/publication/schied2017spatiotemporal/) use local variance to guide edge-aware reconstruction. Solstice takes two disjoint subsets of the final surface gather and records their disagreement in an unused channel. The [filter](../src/shaders/filter.wgsl) uses the local average of this signal and the two individual texel estimates. It keeps the ordinary kernel in uncertain regions and gives less weight to a neighbor that differs by more than the expected noise. The same 96-direction test then measured 5.56% error.
+
+[Pikulsky, Optimizing Spatiotemporal Variance-Guided Filtering for Modern GPU Architectures, JCGT 2026](https://jcgt.org/published/0015/01/02/paper.pdf) rearranges samples so dilated wavelet taps become contiguous. Solstice uses adjacent texels in one small surface neighborhood. A wavelet-specific permutation would add work here. The useful memory changes were to read four consecutive visibility words as a vector and keep the noise estimate in the existing half-float atlas. The progressive filter still takes four bilinear reads on open surfaces.
+
+## Reconstruct rough reflections without blurring material detail
+
+[Dupuy and Benyoub, HPG 2023](https://arxiv.org/abs/2306.05044) use spherical caps to sample visible GGX normals. [Tokuyoshi and Eto, Bounded VNDF Sampling for the Smith–GGX BRDF, I3D 2024](https://doi.org/10.1145/3651291) tighten the cap. [The reflection shader](../src/shaders/gloss.wgsl) implements the isotropic bound and matching PDF from equations 6 and 10. It evaluates the correlated Smith term and Fresnel response and gives below-horizon samples zero weight. A separate analytic highlight accounts for sunlight.
+
+[Tiago Sousa, idTech 8 Global Illumination, SIGGRAPH 2025 course, slide 22](https://advances.realtimerendering.com/s2025/content/SOUSA_SIGGRAPH_2025_Final.pdf#page=22) describes separable bilateral reconstruction using geometry and ray hit distance. Solstice filters just the stochastic reflection using two nine-tap passes, with hit distance controlling the footprint. The filter checks surface continuity, depth, normals and the comparison divider. Chrome and water keep their sharp paths. The [area-integral test](../test/reflections.mjs) checks the reflected shape of a narrow light.
+
+### Subpixel detail in reflected surfaces
+
+The floor grid in After Hours broke up into dark specks inside the chrome sphere during a camera move. A single reflected sample can land entirely inside a seam that takes up only a small part of the pixel. Tracing additional reflection rays for that pattern would also repeat the visibility work.
+
+[Akenine-Möller et al., Improved Shader and Texture Level of Detail Using Ray Cones, JCGT 2021](https://jcgt.org/published/0010/01/01/) describe how surface curvature changes the spread of a ray cone. Solstice uses equation 5 with the exact inverse radius of each spherical mirror. The [material shader](../src/shaders/view.wgsl) projects the resulting width onto each floor axis and integrates the periodic smoothstep seam profile in closed form. A footprint wider than eight tiles uses the mean coverage. This approximation treats the projected footprint as a rectangle. It keeps one visibility ray per visible reflector.
+
+The [CPU comparison](validation.md#reflections) separates the benefit of integrating the grid from the additional improvement due to curvature. The filter addresses texture sampling. Reflected silhouettes and high-frequency lighting can still alias.
+
+## Choose what to keep across frames
+
+[Greenberg's ORCA presentation, SIGGRAPH 2026 course](https://advances.realtimerendering.com/s2026/index.html) describes a radiance cache built entirely within a frame. That trade makes sense when little survives between frames. The gallery's single moving assembly leaves most connections unchanged. Static lights and camera moves can reuse visibility. During object motion, the GPU selects affected connections using a capsule, cylinder or box enclosing the allowed poses. The [repair test](../test/reuse.mjs) compares every stored word with a fresh trace at five poses per scene.
+
+[Split Radiance Cascades, Freeman, Sannikov and Pitt-Francis, 2026 preprint](https://arxiv.org/abs/2607.20384) uses sparse world-space probes and hit distance to assign contributions to intervals. [Bálint et al., Forget Superresolution, Sample Adaptively, SIGGRAPH 2026](https://balint.io/fssa/) train an adaptive sampling and reconstruction pipeline. These are interesting options for open worlds or sparse screen tracing. Here the geometry fits in surface charts, each diffuse query is inspectable, and the demo can run offline without learned weights.
+
+The [Lumen comparison](lumen.md) explains the limits of this analogy. These measurements concern the supplied scenes and WebGPU implementation. The papers and production renderers use different scenes, hardware, representations and objectives.
+
+## Avoid redundant bounding boxes
+
+[Ylitie, Karras and Laine, HPG 2017](https://research.nvidia.com/publication/2017-07_efficient-incoherent-ray-traversal-gpus-through-compressed-wide-bvhs) convert a binary bounding volume hierarchy to a wide one by dynamic programming. [Barbier and Paulin, Computer Graphics Forum 2025](https://wbrbr.org/publications/FusedCollapsing/) integrate collapse into GPU construction. [Bauer and Li, SIGGRAPH 2026 Talks](https://www.yiningkarlli.com/projects/hybridbvh.html) partition complex production scenes by instancing and geometry type. [Liao et al., CoPaCT, December 2026 preprint](https://arxiv.org/abs/2612.34975) explore prefetching inside traversal hardware. WebGPU exposes no control over such a prefetcher.
+
+The gallery has small trees of analytic primitives and its WGSL traversal tests one box at a time. The useful question here is whether testing a particular interior box saves enough visits to justify the test itself. The [builder](../src/geometry.js) first constructs a binary tree with a surface-area heuristic and then runs a dynamic program that permits any number of children. It can remove a node when the ancestor already rejects most of the same rays. The result still uses full-precision bounds and the original depth-first leaf order.
+
+The [CPU test](../test/geometry.test.js) enumerates all 256 subsets of interior boxes on a small tree. The [GPU comparison](validation.md#traversal) counts actual box visits in the gallery and checks that the two trees return identical light paths. The cost model makes a decision once at load time. Motion refits the chosen ranges, so a large pose change can make the choice less efficient.

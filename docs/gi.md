@@ -2,6 +2,8 @@
 
 The renderer uses an explicit [world-space transport graph](renderer.md). Its strongest assumption is that the small gallery has stable surface coordinates and known motion bounds. The following alternatives answer two questions. Where should the renderer spend the next ray, and how long can the resulting information be trusted?
 
+See the [2026 review and experiments](research-2026.md) for the sampling, guiding, reflection and reconstruction methods tested on these scenes.
+
 ## An alternative per-pixel baseline
 
 1. Trace a cosine-weighted hemisphere direction from each visible point. Intersect the full scene so an off-camera red panel can illuminate a visible white wall. At the secondary hit, evaluate direct lighting with a visibility ray. Offset ray origins along the geometric normal to avoid self-intersection.
@@ -22,7 +24,7 @@ The renderer uses an explicit [world-space transport graph](renderer.md). Its st
 
 In [Incremental Updates for Rapid Glossy Global Illumination](https://www-sop.inria.fr/reves/Basilic/2001/GD01/partialPart.pdf), Granier and Drettakis use spatial indexing to locate light paths affected by motion. Solstice has a simpler case. One known assembly moves inside a bounded volume. A bit per path conservatively identifies possible interactions with that volume, including mirror detours. The GPU gathers flagged indices before retracing.
 
-At the other end of this design choice, Jon Greenberg's [ORCA presentation at SIGGRAPH 2026](https://www.advances.realtimerendering.com/s2026/index.html) describes a radiance cache built entirely within one frame. A transient cache is attractive when geometry changes everywhere and there is little reliable history. In the three Solstice tests, about 88% of endpoints can survive the full allowed motion. This makes persistence useful, at the cost of a buffer that grows with both surface area and directional samples.
+At the other end of this design choice, Jon Greenberg's [ORCA presentation at SIGGRAPH 2026](https://www.advances.realtimerendering.com/s2026/index.html) describes a radiance cache built entirely within one frame. A transient cache is attractive when geometry changes everywhere and there is little reliable history. In the three Solstice tests, about 89–95% of stored slots are outside the repair set, including the unused diffuse slots on ideal conductors. This makes persistence useful, at the cost of a buffer that grows with both surface area and directional samples.
 
 ## Sources of off-camera information
 

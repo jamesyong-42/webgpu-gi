@@ -6,31 +6,59 @@ The central decision is to store **visibility separately from lighting**. Rotati
 | --- | --- | --- | --- | --- |
 | Small orbit or zoom after settling | Reproject visible surfaces | Keep | Keep | Keep |
 | Camera cut, resize or exposure | Reset | Keep | Keep | Keep |
+| Comparison divider | Reset, shade the changed strip on repeated drags | Keep | Keep | Keep |
 | Light direction or emission | Reset | Update sources, refresh shadows for direction changes | Keep | Update with shorter history or cold start |
 | Sculpture pose | Reset | Rebuild | Repair affected paths | Update after a BVH refit |
 | Scene or quality | Reset | Rebuild | Retrace | Cold start |
 
 ## Geometry and storage
 
-[geometry.js](../src/geometry.js) builds a raster mesh and analytic ray primitives from the same transforms. A surface-area heuristic splits the tree. Every node has a forward escape index. A miss skips the entire subtree and a hit advances to the next node, avoiding a stack per shader invocation. A rigid edit refits bounds bottom-up in linear time. [motion.js](../src/motion.js) shares transform parameters with the vertex shader, keeping the rasterized silhouette, shadow map and ray queries aligned.
+[geometry.js](../src/geometry.js) builds a raster mesh and analytic ray primitives from the same transforms. A surface-area heuristic splits a binary tree. A second pass removes interior bounds when it is cheaper to visit the children directly. Every retained node has a forward escape index. A miss skips the entire subtree and a hit advances to the next node, avoiding a stack per shader invocation. World-aligned boxes fill their leaves exactly, so their slab entry distance is already the hit.
+
+For a node of area B with children L and R and a retained ancestor of area A, the model estimates a cost proportional to box tests. A leaf costs A. Keeping an interior node costs A + C(L, B) + C(R, B). Removing it costs C(L, A) + C(R, A). Take the smaller cost and cache the child plans for the retained case. The root can also be removed. A ray then starts at the first of several top-level ranges. The hierarchy uses the same 32-byte record at every width.
+
+A rigid edit refits bounds bottom-up in linear time. It finds each next sibling at the current child's escape index and rechecks which boxes are still world-aligned. [motion.js](../src/motion.js) shares transform parameters with the vertex shader, keeping the rasterized silhouette, shadow map and ray queries aligned.
 
 A **card** is a rectangular patch of diffuse light. Boxes use planar cards, ellipsoids use six projected faces and cylinders use a mantle plus caps. Rectangles are sized by the dimensions of each face, rounded to blocks of 4 × 4 and packed on shelves. Workgroups process four blocks each. Unused atlas space consumes texture memory but no visibility links. Hidden faces may be omitted. Hitting an omitted face blocks a ray.
 
-[common.wgsl](../src/shaders/common.wgsl) maps a card texel to world position and normal and maps a ray hit back to a card. Packing a normalized coordinate at half scale into a 16-bit unsigned normalized value introduces up to 1/65535 error after decoding. Lookups stay 1/64000 of the atlas extent inside the edge texel centers to absorb that rounding. The display filter also clamps its taps to the same rectangle.
+[common.wgsl](../src/shaders/common.wgsl) maps a card texel to world position and normal and maps a ray hit back to a card. Packing a normalized coordinate at half scale into a 16-bit unsigned normalized value introduces up to 1/65535 error after decoding. Lookups stay 1/64000 of the atlas extent inside the edge texel centers to absorb that rounding. The display filter clamps taps to the same rectangle. For thin boxes, a hit near an edge selects its closest face in world units. Normalizing by a small half-extent first could amplify rounding error enough to select the unallocated side of a wall.
 
 ## Visibility graph
 
-[cache.wgsl](../src/shaders/cache.wgsl) takes four new cosine-weighted samples per active texel during each construction step. Each texel has a hash-based shift of an R2 low-discrepancy sequence. A ray sees off-screen and hidden surfaces through the full scene BVH. A smooth metal hit may redirect the path once.
+[cache.wgsl](../src/shaders/cache.wgsl) builds four links per active receiver per step. A per-texel shift turns the progressive R2 sequence into cosine-weighted directions. [An offline optimizer](../tools/sample-mask.mjs) coordinates neighboring shifts for the 3 × 3 display filter. Each 32 × 32 block on a card gets a shared additional random rotation. The same directions are regenerated during repair. Pure conductors have no diffuse lobe and skip diffuse ray generation.
 
-Each 32-bit endpoint packs two 15-bit coordinates, a mirror flag and a motion flag. A mirror detour has a fixed throughput of 0.86. For a sky miss, V is zero and U encodes the final direction's elevation. Two zero coordinates encode a blocked path. Sky color depends only on elevation. Surface lookups start at the first texel center, half a texel from the edge, leaving zero available for the reserved codes.
+A ray sees off-screen surfaces through the full scene BVH. A smooth metal hit can redirect it once, with an approximate fixed throughput of 0.86. The high bit of the lower half-word flags possible interaction with the moving assembly. The remaining bits have four interpretations.
 
-This representation makes an existing hit inexpensive to relight. It also introduces bias from atlas resolution, bilinear interpolation, quantization and finite directional sampling. Reusing an endpoint never creates a new independent sample.
+| Decoded coordinates, ignoring flags | Stored information |
+| --- | --- |
+| Both nonzero | Two 15-bit atlas coordinates and a mirror bit |
+| U nonzero, V zero | Final elevation for the analytic sky and a mirror bit |
+| Both zero | Opaque blocker with no card, or a rejected light sample |
+| U zero, V nonzero | Direct emitter hit with a six-bit one-based panel slot and a ten-bit square-root weight in the upper half-word |
+
+A real atlas lookup always stays inside its edge texel centers. Neither coordinate can round to zero. A panel hit cannot collide with a blocked code because its slot is nonzero. Reusing one of these four-byte records makes relighting cheap. Residual bias comes from the finite atlas, interpolation, quantization, the material model and a fixed set of sample directions.
+
+### Emissive panels and multiple importance sampling
+
+[panels.wgsl](../src/shaders/panels.wgsl) targets the broad faces of up to 63 static, purely emissive boxes. Other surfaces, secondary mirror hits and the remaining sides of each box stay reachable via cosine sampling. Scenes without eligible panels use four cosine rays per batch.
+
+With panels, the GPU builds one cumulative distribution per 4 × 4 tile at scene setup. Four subrectangles estimate each light's projected contribution. Ten percent uniform probability keeps weak candidates reachable. The distribution is frozen, and moving receivers use a uniform fallback. A global emitter brightness change only changes radiance. It leaves the proposal probabilities intact.
+
+Three rays per batch follow the cosine distribution. The fourth selects a panel with probability P and a uniform position on the side facing the receiver. A backfacing, missing or occluded sample contributes zero. Let c be the receiver cosine, l the absolute light cosine, A the face area and t the distance.
+
+```text
+pCos   = c / π
+pLight = P t² / (A l)
+w      = 3 pCos / (3 pCos + pLight)
+```
+
+Both ways of reaching the same panel store the same balance weight w. For every other cosine path the weight is one. The batch sum is divided by three. The expectation of the two panel terms combines to the original cosine integral, subject to finite sampling and weight quantization. A reflected view of the light has no competing direct proposal. See the [panel tests](validation.md#narrow-emitter) and [proposal comparison](research-2026.md#experiments-in-after-hours).
 
 ### Repairing links on the GPU
 
-The allowed motion of an assembly has a conservative bounding box. For a translation, take the union of the bounds at both ends. For a rotation about the vertical axis, bound the radius of every corner around the pivot. Include a small margin for numerical offsets.
+The allowed motion of an assembly has a conservative bounding box. For a translation, take the union of the bounds at both ends. For a rotation about the vertical axis, bound the radius of every corner around the pivot. Include a small margin for numerical offsets. For a translating sphere, refine the box test with the distance between the path segment and the segment traced by the center. For rotation about a fixed vertical axis, test the closest approach to that axis inside the clipped box interval. These capsule and cylinder checks reject corners of the box that the objects cannot reach. Near-parallel capsule cases fall back to the conservative box.
 
-A ray whose entire path ends before entering this volume cannot be occluded or revealed by that assembly. The initial trace marks rays that intersect the volume before the first hit, including all rays launched inside it. For mirror paths it checks the second segment too. The same test applies to misses and opaque blockers with no atlas card.
+A ray whose entire path ends before entering this volume cannot be occluded or revealed by that assembly. The initial trace marks rays that intersect the volume before the first hit, including rays launched from moving receivers. For mirror paths it checks the second segment too. The same test applies to misses and opaque blockers with no atlas card.
 
 When a pose changes, the GPU collects indices of the marked rays for one batch. The compute shader writes the workgroup count as it appends jobs. An indirect dispatch updates that subset of endpoints. The CPU never needs to read the count. A circular batch index tracks which batches have been repaired at the current pose. A batch encountered for the first time always receives a full trace.
 
@@ -40,7 +68,9 @@ This assumes one rigid assembly, known motion bounds and stable material and car
 
 Once the buffer has been initialized, each new pose can use the freshly repaired batch and **any unmarked ray**. To bound bandwidth, split the buffer into fixed groups of up to six batches. Compute the mean radiance of all unmarked links for a texel in the current group. Replace each unmarked slot in the current batch with this mean. A marked slot uses only its freshly repaired value. Even the stable links look up current radiance, so they respond to moving shadows.
 
-If a batch contains m marked slots, its estimate is the sum of those m values plus (4 − m) times the stable mean, all divided by four. With no stable links the second term vanishes. Every batch has total weight one. For a fixed scene, summing over a group gives the stable mean exactly as many slots as there are stable links in that group, preserving the cycle average. The [motion test](validation.md#temporal-variation) measures both temporal variation and agreement with the original cycle.
+If a batch contains m marked slots, add those m values to (4 − m) times the stable mean. Divide by four in the cosine-only estimator, or three with the panel proposal and balance weights. With no stable links the second term vanishes. For a fixed scene, summing over a group gives the stable mean exactly as many slots as there are stable links in that group, preserving the cycle average. The [motion test](validation.md#temporal-variation) measures both temporal variation and agreement with the original cycle.
+
+The gather reads four links at once through a read-only vector view of the same buffer that repair addresses one word at a time. Static and repaired paths share a lookup before accumulating into separate sums. Moving receivers can skip the search for reusable directions. WebGPU pipeline overrides remove panel handling from the trace, repair and gather shaders for scenes without eligible emitters.
 
 ## Diffuse feedback
 
@@ -50,21 +80,45 @@ All transport is evaluated in linear HDR. Let H denote incident diffuse irradian
 outgoing(x)  = D(x) + ρ(x) H(x)
 sample(x, y) = throughput · outgoing(y)        for a surface hit
              = throughput · sky(direction)     for a miss
-estimate(x)  = mean of samples from x
+estimate(x)  = weighted sum from x with the proposal normalization above
 Hnew(x)      = (1 − α) Hold(x) + α estimate(x)
 ```
 
-Injection updates the source atlas and seeds the outgoing atlas before the first gather. A gather reads the previous outgoing map, then writes indirect and outgoing values into a separate pair of RGBA16F textures. The stationary solver rotates through up to four batches, or 16 links per texel per update. Temporal mixing damps noise while additional iterations propagate higher-order bounces. A lighting cut drops the previous indirect term. Motion advances the ray sequence even when geometry invalidates links every frame.
+Injection updates the source atlas and seeds the outgoing atlas before the first gather. A gather reads the previous outgoing map, then writes indirect and outgoing values into a separate pair of RGBA16F textures. The progressive solver rotates through up to four batches, or 16 links per texel per update. Once all paths are valid, the final two Jacobi replacements use every stored direction. This removes the dependence of the final light field on the last small group of samples. Temporal mixing damps noise while additional iterations propagate higher-order bounces. A lighting cut drops the previous indirect term. Motion advances the ray sequence even when geometry invalidates links every frame.
 
 The analytic sun is sampled explicitly using a shadow map. Sky misses and hits on emissive panels enter the diffuse gather once. In the UI, **Direct** includes the sun, visible emitters, highlights and direct reflections. **Indirect** isolates diffuse illumination from this gather. Sky backgrounds remain visible. Because of these conventions, the nonlinear tone curve and bloom, adding two displayed screenshots does not reconstruct the full image.
 
-The unfiltered estimate drives subsequent bounces. A 3 × 3 binomial filter smooths a separate copy for display. Nearby depth samples attenuate only displayed diffuse light at sub-texel contacts. These screen-space corrections never enter the feedback loop.
+### Reconstructing the surface field
+
+The unfiltered estimate drives subsequent bounces. [The display filter](../src/shaders/filter.wgsl) combines four bilinear reads to implement a 3 × 3 binomial kernel on open surfaces. A thin wall can split a single card into lit and dark regions. [At setup](../src/barriers.js), rows and columns of static planar cards are clipped against static box blockers. Each texel records a rejection mask for its nine neighbors, plus two five-bit positions for cuts toward the next column and row. A diagonal is blocked if either axis-aligned route crosses a cut.
+
+Near a cut, the filter explicitly normalizes the connected taps. Once all directions are valid, the two final sweeps also estimate the noise of the incoming light. Split N batches into groups of m and N − m with RGB means A and B. The shader records the running sum at the split point, so it can compute the following quantity without any additional ray or light lookups.
+
+```text
+V = m (N − m) / N² · ‖A − B‖²
+```
+
+For equal halves, this is one quarter of their squared difference. The halves of a progressive sequence can be correlated. V guides filtering and is only an approximation to the variance of the full estimate. It travels in the unfiltered atlas alpha channel. Negative alpha disables the adaptive pass during motion and early accumulation.
+
+The filter estimates local noise from the connected binomial neighborhood. A second 3 × 3 pass within the same shader attenuates taps whose squared RGB difference is large relative to this noise. The output alpha channel now carries the low ten bits of the geometric mask. During display, a nonzero interpolated alpha invokes a four-texel lookup that chooses the appropriate side of the cut. Contact visibility from nearby screen depths further attenuates only the displayed diffuse light.
+
+These corrections protect the displayed field. They leave the internal transport interpolation unchanged. Multiple barriers within one gap, moving blockers and curved surfaces can still leak. Avoid placing two independently lit regions within one cache texel when building a scene.
+
+The red tube needs a different treatment. The smooth raster mesh shares rings, while rays see short, overlapping cylinders. Near a join the last row of a card may be inside the neighboring cylinder. For display the shader estimates the centerline by subtracting the surface normal times the radius. It blends the center rows of the two nearest segments and wraps the angular coordinate inside each card. Both sides of a ring then query the same pair of cards with equal weights. This reduces banding at the cost of smoothing some variation along each short segment.
 
 ## Presentation and budgets
 
-[view.wgsl](../src/shaders/view.wgsl) reconstructs world position from reverse-Z depth, decodes the object and normal, and evaluates material detail. The raster and ray passes agree on the base material. Procedural grain, tile seams and water ripples are display details. Specular materials use single-ray reflections and Fresnel weighting. Roughness controls reflection strength and the GGX sun highlight. This is an approximation to a full rough-specular integral.
+[view.wgsl](../src/shaders/view.wgsl) reconstructs world positions from reverse-Z depth. Procedural grain, seams and water ripples are display details. Grain fades as the pixel footprint grows. The tile material integrates thin seams over that footprint, including the spread caused by curved mirrors. A lighting-only edit that repeats the same camera and subpixel projection reuses depth, normals and object IDs. Zero sunlight skips the sun shadow pass. An emitter-only scene starts with a 1 × 1 shadow texture and allocates the profile's full map on the first edit that introduces sunlight.
 
-[post.wgsl](../src/shaders/post.wgsl) samples the shadow map along each view ray for single scattering when enabled, extracts above-white energy for quarter-resolution bloom and applies a filmic curve. Eight stratified subpixel positions and a stationary screen history reduce aliasing.
+Balanced and High give the visible sun an angular radius of about 0.266°. Five shadow depths estimate the distance to the blocker. The shader spends eight extra comparison samples near the boundary, with the footprint growing in proportion to this distance. Each sample corrects for the slope of the receiving plane. Performance, secondary reflections and the diffuse atlas use the original single bilinear shadow comparison.
+
+The shading pass writes nonreflective pixels and compacts visible reflective coordinates into a GPU queue. The count drives an indirect dispatch. The sharp path traces one reflected direction and applies Fresnel weighting. In Balanced and High, materials with perceptual roughness from 0.18 up to 0.45 use [bounded visible-normal sampling](../src/shaders/gloss.wgsl) with isotropic GGX, Schlick Fresnel and correlated Smith masking. A missed ray uses the environment. The sun highlight is evaluated separately. Below-horizon samples contribute zero.
+
+The horizontal and vertical reconstruction passes read the same queue. A 9 × 9 footprint uses 18 taps. Depth, normals, object identity or shared tube membership, hit distance and the comparison split guide filtering. Queued HDR pixels hold the raw sample until the resolve pass. Only one extra RGBA16F target is needed. A scene switch reuses the primary buffers when the resolution stays fixed.
+
+Repeated exposure, glow and haze edits reuse the HDR target whenever the lighting, camera projection, sample phase, mode and reflection settings agree. Re-enabling bloom regenerates the glow texture. A divider drag can scissor shading to the strip of changed pixels. The glossy path expands it by four pixels on each side to account for the filter footprint. Four more columns at either edge provide raw input. The renderer temporarily saves the resolved values of those outside columns in the unused edges of the horizontal scratch image and restores them before bloom. The [edit test](../test/edits.mjs) checks HDR and display values against full redraws.
+
+[post.wgsl](../src/shaders/post.wgsl) samples the shadow map along each view ray for single scattering when enabled, extracts above-white energy for quarter-resolution bloom and applies a filmic curve. Eight subpixel positions and a stationary screen history reduce aliasing. Temporally interlaced Z sampling coordinates the haze offsets, contact disk rotations and rough reflection points across space and time. The screen sequence restarts with the jitter whenever a view loses history. This avoids changing noise on a stationary surface at every lighting edit. See the [research notes](research-2026.md).
 
 During small camera moves in a settled scene, reproject each visible world position into the last camera. The depth attachments alternate every frame, keeping the last depth buffer available without an extra copy. Reconstruct each of the four candidate taps with the previous jitter. Reject taps outside the image, across the comparison divider, too far from the expected depth, or off the current surface plane. Clip the remaining history to a local color range and reduce its weight on polished surfaces. A camera cut, geometry edit, light change, resize or display adjustment clears history. Depth tests can still miss changes between nearly coplanar surfaces.
 
@@ -74,6 +128,8 @@ During small camera moves in a settled scene, reproject each visible world posit
 | Balanced | 8 | 96 | 2048² | 1,650,000 |
 | High | 12 | 160 | 4096² | 3,800,000 |
 
-The link buffer is capped at the smaller of 96 MiB and the device storage binding limit. A dense scene can use fewer links than the profile maximum. The in-app counter reports the effective number. Performance mode skips volumetric scattering. Software adapters in the viewer get a smaller Performance profile to keep the controls usable.
+The link buffer is capped at the smaller of 96 MiB and the device storage binding limit. A dense scene can use fewer links than the profile maximum. The in-app counter reports the effective number. Performance mode skips volumetric scattering and uses sharp reflections throughout. Software adapters in the viewer get a smaller Performance profile to keep the controls usable.
 
-The renderer stops after the link capacity plus 16 transport updates since the most recent change, and at least 12 samples of the current view. These fixed budgets can leave residual error. The controller sleeps until an input, animation or resize invalidates the frame.
+The first solve takes max(16, pending batches) + 2 transport updates. The first of the two complete sweeps restarts the eight-sample view history. With B batches and a still camera that is max(16, B) + 8 submitted frames from cold start. A pure camera change after convergence needs eight view samples. The controller sleeps once the image settles until an input, animation or resize invalidates it.
+
+The memory estimate in Renderer settings sums buffer sizes and the logical byte counts of single-mip textures. A queued coordinate costs four bytes per possible display pixel. The optional glossy scratch texture adds eight bytes per pixel, and the barrier mask costs four bytes per atlas location. The estimate excludes allocator padding, compiled pipelines, query storage, browser presentation surfaces and temporary exports. The benchmark JSON separates scene, screen and shared storage.

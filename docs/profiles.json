@@ -1,0 +1,155 @@
+[
+  {
+    "id": "atrium",
+    "quality": "eco",
+    "width": 1024,
+    "height": 576,
+    "texels": 62528,
+    "shadow": 1024,
+    "linksPerTexel": 48,
+    "linkBytes": 12005376,
+    "glossy": false,
+    "memoryBytes": {
+      "scene": 21402112,
+      "screen": 19464208,
+      "shared": 2944,
+      "total": 40869264
+    }
+  },
+  {
+    "id": "cornell",
+    "quality": "eco",
+    "width": 1024,
+    "height": 576,
+    "texels": 13248,
+    "shadow": 1024,
+    "linksPerTexel": 48,
+    "linkBytes": 2543616,
+    "glossy": false,
+    "memoryBytes": {
+      "scene": 8076164,
+      "screen": 19464208,
+      "shared": 2944,
+      "total": 27543316
+    }
+  },
+  {
+    "id": "nocturne",
+    "quality": "eco",
+    "width": 1024,
+    "height": 576,
+    "texels": 47664,
+    "shadow": 1,
+    "linksPerTexel": 48,
+    "linkBytes": 9151488,
+    "glossy": false,
+    "memoryBytes": {
+      "scene": 13933796,
+      "screen": 19464208,
+      "shared": 2944,
+      "total": 33400948
+    }
+  },
+  {
+    "id": "atrium",
+    "quality": "balanced",
+    "width": 1600,
+    "height": 900,
+    "texels": 127760,
+    "shadow": 2048,
+    "linksPerTexel": 96,
+    "linkBytes": 49059840,
+    "glossy": true,
+    "memoryBytes": {
+      "scene": 76328400,
+      "screen": 59040016,
+      "shared": 2944,
+      "total": 135371360
+    }
+  },
+  {
+    "id": "cornell",
+    "quality": "balanced",
+    "width": 1600,
+    "height": 900,
+    "texels": 26784,
+    "shadow": 2048,
+    "linksPerTexel": 96,
+    "linkBytes": 10285056,
+    "glossy": false,
+    "memoryBytes": {
+      "scene": 29535844,
+      "screen": 47520016,
+      "shared": 2944,
+      "total": 77058804
+    }
+  },
+  {
+    "id": "nocturne",
+    "quality": "balanced",
+    "width": 1600,
+    "height": 900,
+    "texels": 108576,
+    "shadow": 1,
+    "linksPerTexel": 96,
+    "linkBytes": 41693184,
+    "glossy": true,
+    "memoryBytes": {
+      "scene": 51767404,
+      "screen": 59040016,
+      "shared": 2944,
+      "total": 110810364
+    }
+  },
+  {
+    "id": "atrium",
+    "quality": "fine",
+    "width": 2560,
+    "height": 1440,
+    "texels": 260080,
+    "shadow": 4096,
+    "linksPerTexel": 96,
+    "linkBytes": 99870720,
+    "glossy": true,
+    "memoryBytes": {
+      "scene": 187254960,
+      "screen": 151142416,
+      "shared": 2944,
+      "total": 338400320
+    }
+  },
+  {
+    "id": "cornell",
+    "quality": "fine",
+    "width": 2560,
+    "height": 1440,
+    "texels": 58560,
+    "shadow": 4096,
+    "linksPerTexel": 160,
+    "linkBytes": 37478400,
+    "glossy": false,
+    "memoryBytes": {
+      "scene": 109571204,
+      "screen": 121651216,
+      "shared": 2944,
+      "total": 231225364
+    }
+  },
+  {
+    "id": "nocturne",
+    "quality": "fine",
+    "width": 2560,
+    "height": 1440,
+    "texels": 231136,
+    "shadow": 1,
+    "linksPerTexel": 108,
+    "linkBytes": 99850752,
+    "glossy": true,
+    "memoryBytes": {
+      "scene": 120339724,
+      "screen": 151142416,
+      "shared": 2944,
+      "total": 271485084
+    }
+  }
+]
