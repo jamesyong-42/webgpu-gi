@@ -37,6 +37,7 @@ export async function validateEdits() {
     { exposure: 0.92 },
     {}, // a new projection sample invalidates the HDR image
     { exposure: 0.87 },
+    { lighting: { ...initialState(scene).lighting, intensity: [2, 1.5, 1] } },
   ];
   const update = r.updateUniforms.bind(r);
   let submitted;
@@ -55,8 +56,20 @@ export async function validateEdits() {
       const frames = [];
       for (const control of [false, true]) {
         const state = initialState(scene);
-        r.setScene(scene, { ...profiles.eco, density: 1, shadow: 128, batches: 2, haze: true, glossy });
+        // Preallocate the full shadow texture on the control path. Keep
+        // actual illumination identical until the final edit enables sun.
+        const allocation = control ? { ...scene, light: { ...scene.light, intensity: [1, 1, 1] } } : scene;
+        r.setScene(allocation, {
+          ...profiles.eco,
+          density: 1,
+          shadow: 128,
+          batches: 2,
+          haze: true,
+          glossy,
+        });
         r.resize(width, height);
+        if (r.shadow.texture.width !== (control ? 128 : 1)) throw Error('Incorrect initial shadow size');
+        const memory = r.memoryBytes.total;
         while (!r.settled) r.draw(state, { computeOnly: true });
         for (const [i, edit] of changes.entries()) {
           Object.assign(state, edit);
@@ -87,6 +100,9 @@ export async function validateEdits() {
           }
           stats.pixels += width * height;
         }
+        if (r.shadow.texture.width !== 128) throw Error('Missing sun shadow map');
+        const expected = control ? 0 : 4 * (128 * 128 - 1);
+        if (r.memoryBytes.total - memory !== expected) throw Error('Incorrect shadow allocation');
       }
     }
     if (stats.skipped !== 12 || stats.strips < 14 || stats.glossyStrips < 6)

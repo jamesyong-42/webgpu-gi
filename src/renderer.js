@@ -313,13 +313,16 @@ export class Renderer {
     };
     const map = () =>
       make([atlas.width, atlas.height], hdr, GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_SRC);
-    const shadow = make([profile.shadow, profile.shadow], depth, GPUTextureUsage.RENDER_ATTACHMENT);
+    const shadowMap = (size) => make([size, size], depth, GPUTextureUsage.RENDER_ATTACHMENT);
+    // A texture binding must exist even with no sunlight. Defer the full
+    // depth map for emitter-only scenes until a sun is actually enabled.
+    const unlitSun = scene.light?.intensity?.every((x) => x === 0);
+    this.shadow = shadowMap(unlitSun ? 1 : profile.shadow);
     const indirect = [map(), map()],
       radiance = [map(), map()],
       direct = map(),
       smooth = map();
     this.indirect = indirect;
-    this.shadow = shadow;
     const common = {
       0: this.uniform,
       1: storage(packObjects(objects, this.panelKeys)),
@@ -329,7 +332,15 @@ export class Renderer {
     this.objectBuffer = common[1];
     this.treeBuffer = geo[2];
     const tiles = { ...common, 4: storage(atlas.blocks) };
-    const sun = { 6: shadow, 7: this.comparison };
+    const inject = (i) =>
+      this.group('inject', {
+        ...tiles,
+        6: this.shadow,
+        7: this.comparison,
+        10: indirect[i],
+        13: radiance[i],
+        14: direct,
+      });
     this.sunGroup = this.group('sun', { 0: this.uniform });
     this.meshGroup = this.group('mesh', { 0: this.uniform });
     const panelBuffer = d.createBuffer({
@@ -350,9 +361,9 @@ export class Renderer {
     });
     this.repairGroup = this.group('repair', { ...paths, 21: this.jobs });
     const barriers = storage(buildBarriers(scene, atlas));
-    this.shadeBindings = { ...common, ...sun, 8: this.linear, 10: smooth };
+    this.shadeBindings = { ...common, 6: this.shadow, 7: this.comparison, 8: this.linear, 10: smooth };
     this.pairs = [0, 1].map((i) => ({
-      inject: this.group('inject', { ...tiles, ...sun, 10: indirect[i], 13: radiance[i], 14: direct }),
+      inject: inject(i),
       bounce: this.group('bounce', {
         0: this.uniform,
         1: common[1],
@@ -376,6 +387,15 @@ export class Renderer {
         28: barriers,
       }),
     }));
+    this.expandShadowMap = () => {
+      const old = this.shadow.texture;
+      this.world.splice(this.world.indexOf(old), 1);
+      old.destroy();
+      this.shadow = shadowMap(profile.shadow);
+      this.shadeBindings[6] = this.shadow;
+      this.pairs.forEach((pair, i) => (pair.inject = inject(i)));
+      if (this.screen.length) this.bindScreen();
+    };
     if (this.screen.length) this.bindScreen();
   }
   resize(width, height) {
@@ -571,6 +591,7 @@ export class Renderer {
     const drift = this.previousSun ? Math.hypot(...sub(sun, this.previousSun)) : Infinity;
     const sunActive = intensity.some((c) => c !== 0);
     const refreshShadow = sunActive && (!this.sunActive || moved || drift > 0);
+    if (refreshShadow && this.shadow.texture.width < this.profile.shadow) this.expandShadowMap();
     const poseChange = Math.abs(old - motion);
     const wrapped = this.scene.motion?.angle && poseChange > 0.93;
     const warm =
