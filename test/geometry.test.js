@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { basis, cross, dot, sub, transform } from '../src/math.js';
-import { BOX, buildAtlas, buildBvh, buildMesh, packObjects } from '../src/geometry.js';
+import {
+  BOX,
+  buildAtlas,
+  buildBvh,
+  buildMesh,
+  buildPanels,
+  packObjects,
+  sceneBuilder,
+} from '../src/geometry.js';
 import { scenes } from '../src/scenes.js';
 
 test('basis is orthonormal and right handed', () => {
@@ -101,3 +109,27 @@ for (const { name, objects } of scenes) {
     }
   });
 }
+
+test('sample only static, purely emissive boxes with a card on the broad side', () => {
+  const b = sceneBuilder();
+  const emitter = { albedo: [0, 0, 0], emission: [1, 1, 1] };
+  for (let i = 0; i < 3; i++) {
+    const size = [2, 2, 2];
+    size[i] = 0.1;
+    b.box([0, i, 0], size, emitter, { rotate: [10, 20, 30] });
+  }
+  b.box([0, 0, 0], [1, 1, 0.1], emitter, { faces: 1 });
+  b.box([0, 0, 0], [1, 1, 0.1], { ...emitter, albedo: [0.1, 0, 0] });
+  b.sphere([0, 0, 0], 1, emitter);
+  b.box([0, 0, 0], [1, 1, 0.1], emitter);
+  const scene = { objects: b.objects, motion: { first: 6, count: 1 } };
+  assert.equal(buildPanels(scene, false).count, 0);
+  const { data, keys, count } = buildPanels(scene, true);
+  assert.equal(count, 3);
+  assert.deepEqual([...data], [0, 0, 1, 1, 2, 2]);
+  assert.deepEqual([...keys], [-1, -2, -3, 0, 0, 0, 0]);
+  const packed = packObjects(b.objects, keys);
+  for (let i = 0; i < b.objects.length; i++) assert.equal(packed[28 * i + 15], keys[i]);
+  for (let i = 0; i < 70; i++) b.box([0, 0, 0], [1, 1, 0.1], emitter);
+  assert.equal(buildPanels(scene, true).count, 63);
+});

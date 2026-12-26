@@ -57,7 +57,7 @@ fn integrateGGX(@builtin(global_invocation_id) gid: vec3u) {
   let xi = vec2f((f32(gid.x)+.5)/${count}., f32(reverseBits(gid.x)) / 4294967296. + .5/${count}.);
   let s = boundedGGX(v, vec3f(0,0,1), sq(test.y), vec3f(test.z), xi);
   let light = vec3f(1.,.5+.5*s.ray.x,.2+.8*s.ray.z);
-  let point = glossPoint(vec2u(gid.x&63u,(gid.x>>6u)&63u),gid.x>>12u);
+  let point = temporalPoint(vec2u(gid.x&63u,(gid.x>>6u)&63u),gid.x>>12u);
   results[gid.x + gid.y * ${count}u] = vec4f(s.weight * light, select(point.x,point.y,gid.y==1u));
 }
 `;

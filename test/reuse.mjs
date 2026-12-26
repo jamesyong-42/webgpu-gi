@@ -17,7 +17,7 @@ export async function validateReuse() {
     return a;
   }
   for (const scene of scenes) {
-    const profile = { density: 2, batches: 3, shadow: 128, haze: false };
+    const profile = { density: 2, batches: 3, shadow: 128, haze: false, areaLights: true };
     const state = initialState(scene);
     r.setScene(scene, profile);
     const step = (motion, rebuildAll = false) => {

@@ -1,22 +1,3 @@
-// Z++ temporal interlacing in the two dimensions of a visible GGX
-// microfacet sample. The second Sobol coordinate is the binary Pascal
-// transform of the first. Scramble the two dimensions independently.
-fn glossPoint(pixel: vec2u, step: u32) -> vec2f {
-  let z = reverseBits(permuteLSB(reverseBits(morton(pixel)), 0x4b158a91u));
-  let index = z ^ step ^ ((step & 0xaaaaaaaau) << 1u);
-  var y = index;
-  y ^= (y & 0xaaaaaaaau) >> 1u;
-  y ^= (y & 0xccccccccu) >> 2u;
-  y ^= (y & 0xf0f0f0f0u) >> 4u;
-  y ^= (y & 0xff00ff00u) >> 8u;
-  y ^= y >> 16u;
-  return
-    vec2f(
-      unitFloat(reverseBits(permuteLSB(index, 0x85ebca77u))),
-      unitFloat(reverseBits(permuteLSB(y, 0xac564b05u))),
-    );
-}
-
 struct GlossSample {
   ray: vec3f,
   weight: vec3f,
@@ -72,7 +53,7 @@ fn sampleGloss(@builtin(global_invocation_id) gid: vec3u, @builtin(num_workgroup
   let origin = p + n * select(.003, .019, o.y.w > 0.);
   let f0 = mix(vec3f(.04), o.diffuse.rgb, o.light.w);
   let sample =
-    boundedGGX(-normalize(viewRay), n, sq(o.diffuse.w), f0, glossPoint(vec2u(pixel), u32(frame.post.y)));
+    boundedGGX(-normalize(viewRay), n, sq(o.diffuse.w), f0, temporalPoint(vec2u(pixel), u32(frame.post.y)));
   var value = vec3f(0);
   var distance = 0.;
   if (any(sample.weight > vec3f(0)) && dot(n, viewRay) < 0.) {

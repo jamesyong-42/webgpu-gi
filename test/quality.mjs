@@ -59,7 +59,7 @@ async function setup({ shader, density, shadow, samples, rounds }) {
   globalThis.selectScene = (id, batches) => {
     const scene = scenes.find((s) => s.id === id);
     if (!scene) throw Error('Unknown scene ' + id);
-    r.setScene(scene, { density, shadow, batches, haze: false });
+    r.setScene(scene, { density, shadow, batches, haze: false, areaLights: true });
     if (r.batches !== batches) throw Error('The requested link count exceeds the buffer budget');
     state = initialState(scene);
     const { width, height, texels, cards } = r.atlas;
@@ -137,6 +137,7 @@ async function setup({ shader, density, shadow, samples, rounds }) {
       2: r.treeBuffer,
       5: links,
       11: maps[0],
+      26: r.panelBuffer,
       30: block,
     });
     const sweep = maps.map((map, i) =>

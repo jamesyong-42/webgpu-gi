@@ -1,13 +1,37 @@
 import { cross, dot, mul, orbit, rad, sub, unit, up } from './math.js';
 import { motionAt, refit, sweptBounds } from './motion.js';
-import { buildAtlas, buildBvh, buildMesh, packObjects } from './geometry.js';
+import { buildAtlas, buildBvh, buildMesh, buildPanels, packObjects } from './geometry.js';
 import { shaderSource } from './resources.js';
 import { sampleMask } from './sample-mask.js';
 
 export const profiles = {
-  eco: { density: 5, batches: 12, shadow: 1024, pixels: 760_000, haze: false, glossy: false },
-  balanced: { density: 8, batches: 24, shadow: 2048, pixels: 1_650_000, haze: true, glossy: true },
-  fine: { density: 12, batches: 40, shadow: 4096, pixels: 3_800_000, haze: true, glossy: true },
+  eco: {
+    density: 5,
+    batches: 12,
+    shadow: 1024,
+    pixels: 760_000,
+    haze: false,
+    glossy: false,
+    areaLights: true,
+  },
+  balanced: {
+    density: 8,
+    batches: 24,
+    shadow: 2048,
+    pixels: 1_650_000,
+    haze: true,
+    glossy: true,
+    areaLights: true,
+  },
+  fine: {
+    density: 12,
+    batches: 40,
+    shadow: 4096,
+    pixels: 3_800_000,
+    haze: true,
+    glossy: true,
+    areaLights: true,
+  },
 };
 
 const hdr = 'rgba16float',
@@ -55,6 +79,7 @@ async function compile(device, format) {
     });
   }
   [
+    'buildPanelCDF',
     'buildLinks',
     'collect',
     'repair',
@@ -233,6 +258,9 @@ export class Renderer {
     this.firstBatch = 0;
     this.initialized = 0;
     this.sweep = sweptBounds(scene);
+    const panels = buildPanels(scene, profile.areaLights);
+    this.panelKeys = panels.keys;
+    this.sweep[7] = panels.count;
     this.tree = tree;
     this.transform = motionAt(scene, 0).uniform;
     this.indexCount = mesh.indices.length;
@@ -269,7 +297,11 @@ export class Renderer {
       smooth = map();
     this.indirect = indirect;
     this.shadow = shadow;
-    const common = { 0: this.uniform, 1: storage(packObjects(objects)), 3: storage(atlas.cards) };
+    const common = {
+      0: this.uniform,
+      1: storage(packObjects(objects, this.panelKeys)),
+      3: storage(atlas.cards),
+    };
     const geo = { ...common, 2: storage(tree.data) };
     this.objectBuffer = common[1];
     this.treeBuffer = geo[2];
@@ -277,7 +309,15 @@ export class Renderer {
     const sun = { 6: shadow, 7: this.comparison };
     this.sunGroup = this.group('sun', { 0: this.uniform });
     this.meshGroup = this.group('mesh', { 0: this.uniform });
-    const paths = { ...geo, 4: tiles[4], 5: links, 11: radiance[0], 24: this.rotations };
+    const panelBuffer = d.createBuffer({
+      size: panels.data.byteLength + 8 * panels.count * (atlas.texels / 16),
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+    });
+    d.queue.writeBuffer(panelBuffer, 0, panels.data);
+    this.world.push(panelBuffer);
+    this.panelGroup = panels.count ? this.group('buildPanelCDF', { ...tiles, 26: panelBuffer }) : null;
+    this.panelBuffer = panelBuffer;
+    const paths = { ...geo, 4: tiles[4], 5: links, 11: radiance[0], 24: this.rotations, 26: panelBuffer };
     this.linkGroup = this.group('buildLinks', paths);
     this.collectGroup = this.group('collect', {
       0: this.uniform,
@@ -301,6 +341,7 @@ export class Renderer {
         11: radiance[i],
         12: indirect[1 - i],
         13: radiance[1 - i],
+        26: panelBuffer,
       }),
       filterCards: this.group('filterCards', {
         3: common[3],
@@ -447,7 +488,7 @@ export class Renderer {
       moved = old !== motion;
     if (moved) {
       const current = motionAt(this.scene, motion);
-      this.device.queue.writeBuffer(this.objectBuffer, 0, packObjects(current.objects));
+      this.device.queue.writeBuffer(this.objectBuffer, 0, packObjects(current.objects, this.panelKeys));
       this.device.queue.writeBuffer(this.treeBuffer, 0, refit(this.tree, current.objects));
       this.transform = current.uniform;
       this.motion = motion;
@@ -632,6 +673,8 @@ export class Renderer {
       compute('inject', this.pairs[this.index].inject);
     }
     if (work.build) {
+      if (!this.initialized && this.panelGroup)
+        compute('buildPanelCDF', this.panelGroup, this.atlas.texels / 16);
       if (this.initialized < this.batches || options.rebuildAll) {
         compute('buildLinks', this.linkGroup);
         this.initialized = Math.min(this.batches, this.initialized + 1);

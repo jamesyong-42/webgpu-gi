@@ -299,6 +299,66 @@ export async function validateTransport() {
       check(maximum(await read(), [0, 0, 0]), 0, 0.001, 'moving blocker back removes light');
     }
   }
+  // A narrow, off-axis emitter challenges cosine sampling. Integrate its
+  // solid angle per texel with the signed-corner formula above. An opaque
+  // shutter midway along the path clips the emitter at x = 2*edge - x0.
+  stats.strips = [];
+  for (const shutter of ['open', 'half', 'blocked']) {
+    const b = sceneBuilder();
+    const center = 0.24,
+      radiance = 10;
+    b.box([0, -0.05, 0], [0.4, 0.1, 0.4], black, { faces: 8, density: 5 });
+    b.box([center, 1.011, 0], [0.12, 0.02, 1.2], { ...black, emission: [radiance, 0, 0] }, { faces: 4 });
+    const edge = shutter === 'blocked' ? 1 : center / 2;
+    if (shutter !== 'open') b.box([edge - 1, 0.501, 0], [2, 0.00002, 2], black, { faces: 0 });
+    const expected = [];
+    for (let j = 0; j < 16; j++)
+      for (let i = 0; i < 16; i++) {
+        const x = (i - 7.5) * 0.025,
+          z = (j - 7.5) * 0.025;
+        const hi = center + 0.06 - x;
+        const lo = Math.min(
+          hi,
+          Math.max(center - 0.06 - x, shutter === 'open' ? -Infinity : 2 * (edge - x))
+        );
+        const extent = (u) => corner(u, 0.6 - z) - corner(u, -0.6 - z);
+        expected.push(radiance * (extent(hi) - extent(lo)));
+      }
+    for (const batches of [12, 24]) {
+      const row = { shutter, rays: batches * 4 };
+      for (const areaLights of [false, true]) {
+        r.setScene({ objects: b.objects, bounds }, { ...profile, batches, areaLights });
+        while (!r.settled) r.draw(state, { computeOnly: true });
+        const [tile] = await read();
+        if (tile.length !== expected.length) throw Error('Wrong test receiver density');
+        let sum = 0,
+          bias = 0,
+          zeros = 0;
+        for (const [index, [v, g, blue]] of tile.entries()) {
+          const err = v - expected[index];
+          check(g + blue, 0, 0, 'stray color in red emitter test');
+          sum += err * err;
+          bias += err;
+          if (v === 0 && expected[index] > 0.05) zeros++;
+        }
+        const metrics = { rmse: Math.sqrt(sum / tile.length), bias: bias / tile.length, zeros };
+        row[areaLights ? 'mis' : 'cosine'] = metrics;
+        if (shutter === 'blocked') check(metrics.rmse, 0, 0, 'occluded panel');
+        if (areaLights) {
+          state.lighting.emission = 0;
+          advance(1, false);
+          check(maximum(await read(), [0, 0, 0]), 0, 0, 'weighted panel emitter off');
+          state.lighting.emission = 1;
+        }
+      }
+      if (
+        shutter !== 'blocked' &&
+        !(row.mis.rmse < 0.65 * row.cosine.rmse && Math.abs(row.mis.bias) < 0.01)
+      )
+        throw Error('Poor area light estimate ' + JSON.stringify(row));
+      stats.strips.push(row);
+    }
+  }
   await d.queue.onSubmittedWorkDone();
   r.destroy();
   if (errors.length) throw Error(errors.join('\n'));

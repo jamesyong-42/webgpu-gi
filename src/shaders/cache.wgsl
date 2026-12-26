@@ -65,7 +65,7 @@ fn touchesSweep(origin: vec3f, ray: vec3f, t: f32) -> bool {
   return true;
 }
 
-fn endpoint(origin: vec3f, ray: vec3f) -> u32 {
+fn endpoint(tile: u32, origin: vec3f, ray: vec3f, cosine: f32) -> u32 {
   var d = ray;
   var hit = trace(origin, d);
   var p = origin + d * hit.t;
@@ -89,6 +89,13 @@ fn endpoint(origin: vec3f, ray: vec3f) -> u32 {
   if (!at.valid) {
     return flag;
   }
+  let o = objects[hit.id];
+  if (cosine >= 0. && o.y.w < 0. && (flag & MIRRORED) == 0u) {
+    let axis = panels[u32(-o.y.w) - 1u].y;
+    if (faceAxis(o, localPoint(o, p)) == axis) {
+      return flag | encodePanel(tile, o, axis, d, cosine, hit.t);
+    }
+  }
   return flag | pack2x16unorm(at.xy * .5 / atlas);
 }
 
@@ -105,10 +112,25 @@ fn rotationAt(a: Address) -> vec2f {
   return fract(shift + vec2f(hash(block ^ 0x72ac0d4fu), hash(block ^ 0x949097b1u)));
 }
 
-fn makeLink(s: Surface, seed: vec2f, sampleIndex: u32) -> u32 {
+fn makeLink(pixel: vec2u, tile: u32, s: Surface, id: u32, seed: vec2f, sampleIndex: u32) -> u32 {
+  let step = vec2f(.754877666, .569840296);
+  let origin = s.p + s.n * EPS;
+  var k = sampleIndex;
+  // Keep the three cosine rays on a contiguous R2 sequence.
+  // The fourth ray separately stratifies panel choice and position.
+  if (frame.sweepHi.w > 0.) {
+    let batch = sampleIndex >> 2u;
+    if ((sampleIndex & 3u) == 3u) {
+      let u = temporalPoint(pixel, batch);
+      let choice = fract(temporalZ(pixel, 0u, 0xab1271fdu) + .618033989 * f32(batch));
+      return panelLink(tile, origin, s.n, id, u, choice);
+    }
+    k -= batch;
+  }
   // A per-texel Cranley-Patterson rotation of a progressive R2 sequence.
-  let u = fract(seed + vec2f(.754877666, .569840296) * f32(sampleIndex));
-  return endpoint(s.p + s.n * EPS, cosineRay(s.n, u));
+  let u = fract(seed + step * f32(k));
+  let ray = cosineRay(s.n, u);
+  return endpoint(tile, origin, ray, max(0., dot(s.n, ray)));
 }
 
 @compute @workgroup_size(64)
@@ -128,7 +150,7 @@ fn buildLinks(@builtin(global_invocation_id) gid: vec3u) {
   let batch = u32(frame.solve.x);
   let base = (batch * arrayLength(&tiles) * 16u + i) * 4u;
   for (var j = 0u; j < 4u; j++) {
-    links[base + j] = makeLink(s, seed, batch * 4u + j);
+    links[base + j] = makeLink(a.xy, i >> 4u, s, a.id, seed, batch * 4u + j);
   }
 }
 
@@ -177,7 +199,7 @@ fn repair(@builtin(global_invocation_id) gid: vec3u) {
   let s = surfaceAt(objects[a.id], a.face, a.uv);
   let seed = rotationAt(a);
   let batch = u32(frame.solve.x);
-  let link = makeLink(s, seed, batch * 4u + (index & 3u));
+  let link = makeLink(a.xy, i >> 4u, s, a.id, seed, batch * 4u + (index & 3u));
   links[batch * arrayLength(&jobs.ray) + index] = link | MOVABLE;
 }
 
@@ -232,10 +254,10 @@ fn gatherMoving(i: u32, count: u32) -> vec3f {
     for (var j = 0u; j < 4u; j++) {
       let link = links[base + j];
       if ((link & MOVABLE) == 0u) {
-        fixedSum += gather(link);
+        fixedSum += gatherLink(link);
         fixedCount++;
       } else if (batch == current) {
-        freshSum += gather(link);
+        freshSum += gatherLink(link);
         freshCount++;
       }
     }
@@ -254,7 +276,7 @@ fn gatherActive(i: u32, count: u32) -> vec3f {
     for (var b = 0u; b < activeCount; b++) {
       let first = (b * count + i) * 4u;
       for (var j = 0u; j < 4u; j++) {
-        total += gather(links[first + j]);
+        total += gatherLink(links[first + j]);
       }
     }
     return total / (4. * f32(activeCount));
@@ -266,7 +288,7 @@ fn gatherActive(i: u32, count: u32) -> vec3f {
     let batch = (u32(frame.settings.z) + ordinal) % u32(frame.solve.y);
     let base = (batch * count + i) * 4u;
     for (var j = 0u; j < 4u; j++) {
-      sum += gather(links[base + j]);
+      sum += gatherLink(links[base + j]);
     }
   }
   return sum / (4. * f32(batches));
@@ -283,7 +305,7 @@ fn bounce(@builtin(global_invocation_id) gid: vec3u) {
   }
   let a = address(i);
   let old = textureLoad(indirectMap, a.xy, 0).rgb;
-  let estimate = gatherActive(i, count);
+  let estimate = gatherActive(i, count) * select(1., 4. / 3., frame.sweepHi.w > 0.);
   let light = mix(estimate, old, frame.settings.x);
   let direct = textureLoad(directMap, a.xy, 0).rgb;
   textureStore(indirectOut, a.xy, vec4f(light, 1));

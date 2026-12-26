@@ -18,7 +18,7 @@ struct Frame {
   moved: vec4f, // new pivot, one past last moving primitive
   rotation: vec4f, // cosine and sine of yaw
   sweepLo: vec4f, // xyz bounds, w signed radius for capsule (+) or cylinder (-)
-  sweepHi: vec4f,
+  sweepHi: vec4f, // xyz bounds, w number of light proposals
   post: vec4f, // bloom, frame, reflection control, reuse stable paths during motion
   priorEye: vec4f, // w is zero on a cut
   priorForward: vec4f,
@@ -30,7 +30,7 @@ struct ObjectData {
   center: vec4f, // xyz, primitive type
   radius: vec4f, // half extents, finish
   x: vec4f, // xyz, material scale
-  y: vec4f, // xyz, smooth tube flag
+  y: vec4f, // xyz, smooth tube (+1) or negative one-based panel index
   z: vec4f, // xyz, smooth tube group, zero for disjoint shapes
   diffuse: vec4f, // base color, perceptual roughness
   light: vec4f, // emission, metallic
@@ -120,6 +120,25 @@ fn temporalZ(pixel: vec2u, step: u32, seed: u32) -> f32 {
   // Equations 5 and 3. Apply the time index after the spatial shuffle.
   let interlaced = step ^ ((step & 0xaaaaaaaau) << 1u);
   return unitFloat(bits ^ reverseBits(interlaced));
+}
+
+// Z++ temporal interlacing for visible GGX normals and sampled
+// emitter positions. The second Sobol coordinate is the binary Pascal
+// transform of the first. Scramble the two dimensions independently.
+fn temporalPoint(pixel: vec2u, step: u32) -> vec2f {
+  let z = reverseBits(permuteLSB(reverseBits(morton(pixel)), 0x4b158a91u));
+  let index = z ^ step ^ ((step & 0xaaaaaaaau) << 1u);
+  var y = index;
+  y ^= (y & 0xaaaaaaaau) >> 1u;
+  y ^= (y & 0xccccccccu) >> 2u;
+  y ^= (y & 0xf0f0f0f0u) >> 4u;
+  y ^= (y & 0xff00ff00u) >> 8u;
+  y ^= y >> 16u;
+  return
+    vec2f(
+      unitFloat(reverseBits(permuteLSB(index, 0x85ebca77u))),
+      unitFloat(reverseBits(permuteLSB(y, 0xac564b05u))),
+    );
 }
 
 fn axes(o: ObjectData) -> mat3x3f {

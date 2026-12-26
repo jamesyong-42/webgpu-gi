@@ -17,7 +17,9 @@ fn referenceTrace(@builtin(global_invocation_id) gid: vec3u) {
   let rotate = vec2f(hash(i ^ 0x93b47a11u), hash(i ^ 0xa3f51761u));
   let square = vec2f((f32(k) + .5) / f32(samples), f32(reverseBits(k)) * (1. / 4294967296.));
   let ray = cosineRay(s.n, fract(rotate + square));
-  links[k * count + i] = endpoint(s.p + s.n * EPS, ray);
+  // A negative cosine disables the emitter mixture. Every reference ray
+  // uses its ordinary surface endpoint, including direct panel hits.
+  links[k * count + i] = endpoint(i>>4u, s.p + s.n * EPS, ray, -1.);
 }
 
 @compute @workgroup_size(64)

@@ -6,6 +6,7 @@ import { shaderSource } from '../src/resources.js';
 
 const source = await shaderSource((path) => readFile(new URL(path), 'utf8'));
 const entries = [
+  'buildPanelCDF',
   'buildLinks',
   'collect',
   'repair',

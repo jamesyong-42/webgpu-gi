@@ -77,10 +77,31 @@ export function tube(objects, path, radius, material, segments = 80, guide = [0,
   }
 }
 
+// Give each static, purely emissive box a slot for sampling its broad
+// faces. The unselected sides, other lights and reflected emitters remain
+// fully reachable by cosine sampling. Zero is an unused slot.
+export function buildPanels(scene, enabled) {
+  const keys = new Int32Array(scene.objects.length);
+  const data = [];
+  if (enabled)
+    for (const [id, o] of scene.objects.entries()) {
+      if (data.length === 2 * 63) break;
+      const motion = scene.motion;
+      if (motion && id >= motion.first && id < motion.first + motion.count) continue;
+      if (o.kind !== BOX || o.metal || o.albedo.some((v) => v !== 0) || !o.emission.some((v) => v > 0))
+        continue;
+      const axis = o.half.indexOf(Math.min(...o.half));
+      if (!(o.faces & (3 << (2 * axis)))) continue;
+      keys[id] = -1 - data.length / 2;
+      data.push(id, axis);
+    }
+  return { keys, count: data.length / 2, data: new Uint32Array(data.length ? data : [0, 0]) };
+}
+
 // Corresponds to ObjectData in common.wgsl. All fields are vec4-aligned.
-export function packObjects(objects) {
+export function packObjects(objects, panelKeys) {
   return new Float32Array(
-    objects.flatMap((o) => [
+    objects.flatMap((o, id) => [
       ...o.center,
       o.kind,
       ...o.half,
@@ -88,7 +109,7 @@ export function packObjects(objects) {
       ...o.axes[0],
       o.scale,
       ...o.axes[1],
-      o.rings ? 1 : 0,
+      o.rings ? 1 : (panelKeys?.[id] ?? 0),
       ...o.axes[2],
       o.smoothGroup ?? 0,
       ...o.albedo,
