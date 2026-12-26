@@ -3,6 +3,7 @@ import { motionAt, refit, sweptBounds } from './motion.js';
 import { buildAtlas, buildBvh, buildMesh, buildPanels, packObjects } from './geometry.js';
 import { shaderSource } from './resources.js';
 import { sampleMask } from './sample-mask.js';
+import { buildBarriers } from './barriers.js';
 
 export const profiles = {
   eco: {
@@ -326,6 +327,7 @@ export class Renderer {
       22: this.dispatch,
     });
     this.repairGroup = this.group('repair', { ...paths, 21: this.jobs });
+    const barriers = storage(buildBarriers(scene, atlas));
     this.shadeBindings = { ...common, ...sun, 8: this.linear, 10: smooth };
     this.pairs = [0, 1].map((i) => ({
       inject: this.group('inject', { ...tiles, ...sun, 10: indirect[i], 13: radiance[i], 14: direct }),
@@ -347,7 +349,9 @@ export class Renderer {
         3: common[3],
         4: tiles[4],
         10: indirect[1 - i],
+        8: this.linear,
         15: smooth,
+        28: barriers,
       }),
     }));
     if (this.screen.length) {

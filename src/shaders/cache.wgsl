@@ -311,24 +311,3 @@ fn bounce(@builtin(global_invocation_id) gid: vec3u) {
   textureStore(indirectOut, a.xy, vec4f(light, 1));
   textureStore(outgoingOut, a.xy, vec4f(direct + reflectance(objects[a.id]) * light, 1));
 }
-
-// Smooth incident light before applying material detail. Never feed this
-// display filter back into the transport iteration.
-@compute @workgroup_size(64)
-fn filterCards(@builtin(global_invocation_id) gid: vec3u) {
-  if (gid.x >= arrayLength(&tiles) * 16u) {
-    return;
-  }
-  let a = address(gid.x);
-  let rect = vec4i(cards[a.id * 6u + a.face]);
-  let p = vec2i(a.xy);
-  var sum = vec3f(0);
-  for (var y = -1; y <= 1; y++) {
-    for (var x = -1; x <= 1; x++) {
-      let tap = clamp(p + vec2i(x, y), rect.xy, rect.xy + rect.zw - 1);
-      let w = select(1., 2., x == 0) * select(1., 2., y == 0);
-      sum += textureLoad(indirectMap, tap, 0).rgb * w;
-    }
-  }
-  textureStore(filteredOut, p, vec4f(sum / 16., 1));
-}

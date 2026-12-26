@@ -8,6 +8,7 @@ import { validateReprojection } from './reprojection.mjs';
 import { validateSampling } from './sampling.mjs';
 import { validateReflections } from './reflections.mjs';
 import { validateGloss } from './gloss.mjs';
+import { validateFiltering } from './filter.mjs';
 
 function measure(bytes) {
   const { data, width, height } = PNG.sync.read(bytes);
@@ -22,6 +23,7 @@ await inBrowser(
     console.log('Temporal integration', await page.evaluate(validateSampling));
     console.log('GGX directional integration', await page.evaluate(validateGloss));
     console.log('Visible reflection queue', await page.evaluate(validateReflections));
+    console.log('Card filtering and thin dividers', await page.evaluate(validateFiltering));
     const stats = await page.evaluate(validateTransport);
     console.log('Analytic irradiance checks', stats);
     console.log('Visibility repair versus full retrace', await page.evaluate(validateReuse));

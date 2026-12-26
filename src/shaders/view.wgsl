@@ -94,7 +94,7 @@ fn irradiance(o: ObjectData, id: u32, p: vec3f) -> vec3f {
   if (!uv.valid) {
     return vec3f(0);
   }
-  return textureSampleLevel(indirectMap, linearFilter, uv.xy / atlas, 0).rgb;
+  return sampleCard(uv.xy, atlas);
 }
 
 fn viewMode(x: f32) -> u32 {
