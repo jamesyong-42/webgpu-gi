@@ -25,8 +25,10 @@ const shadow = balanced ? 2048 : 1024;
 const output = 'test/output/';
 await mkdir(output, { recursive: true });
 
-async function setup({ shader, density, shadow, samples, rounds }) {
-  const { createRenderer } = await import('/src/renderer.js');
+async function setup({ shader, density, shadow, samples, rounds, prefix }) {
+  // Vary the renderer only. The test supplies the same scene descriptions
+  // and initial lighting to both implementations, including display metadata.
+  const { createRenderer } = await import(prefix + '/src/renderer.js');
   const { shaderSource } = await import('/src/resources.js');
   const { scenes, initialState } = await import('/src/scenes.js');
   const r = await createRenderer(document.createElement('canvas'));
@@ -263,9 +265,16 @@ function metrics(test, ref) {
 }
 await inBrowser(
   async (page, url) => {
-    if (baseline) await mountCheckout(page, url, baseline);
+    if (baseline) await mountCheckout(page, url, baseline, 'baseline/');
     await page.goto(url + 'src/math.js');
-    await page.evaluate(setup, { shader: baseline ? null : shader, density, shadow, samples, rounds });
+    await page.evaluate(setup, {
+      shader: baseline ? null : shader,
+      density,
+      shadow,
+      samples,
+      rounds,
+      prefix: baseline ? '/baseline' : '',
+    });
     for (const id of sceneIds) {
       const select = (batches) =>
         page.evaluate(({ id, batches }) => globalThis.selectScene(id, batches), { id, batches });
