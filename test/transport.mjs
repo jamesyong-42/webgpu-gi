@@ -345,6 +345,24 @@ export async function validateTransport() {
         row[areaLights ? 'mis' : 'cosine'] = metrics;
         if (shutter === 'blocked') check(metrics.rmse, 0, 0, 'occluded panel');
         if (areaLights) {
+          if (shutter === 'open' && batches === 24) {
+            // In a black room the exact transport scales with the single
+            // emitter. Check immediate response in both directions, then a cut.
+            const base = meanRGB(tile)[0];
+            let peak = 0;
+            for (const direction of [-1, 1]) {
+              for (let i = 0; i < 12; i++) {
+                state.lighting.emission += direction * 0.05;
+                r.draw(state, { computeOnly: true });
+                const value = meanRGB((await read())[0])[0];
+                const ratio = value / (state.lighting.emission * base);
+                peak = Math.max(peak, Math.abs(ratio - 1));
+                check(r.active, batches, 0, 'emission must preserve visibility');
+              }
+            }
+            stats.emissionPeakRelativeError = peak;
+            check(peak, 0, 0.025, 'response to a ramp in panel brightness');
+          }
           state.lighting.emission = 0;
           advance(1, false);
           check(maximum(await read(), [0, 0, 0]), 0, 0, 'weighted panel emitter off');

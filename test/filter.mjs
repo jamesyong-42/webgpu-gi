@@ -118,6 +118,7 @@ fn edgeScan(@builtin(global_invocation_id) gid: vec3u) {
       usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
     });
     const bindings = r.group('filterCards', {
+      0: r.uniform,
       3: storage(cards),
       4: storage(blocks),
       8: r.linear,

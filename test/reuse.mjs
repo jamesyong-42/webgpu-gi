@@ -79,6 +79,21 @@ export async function validateReuse() {
       changed,
       different,
     };
+    if (scene.id === 'cornell') {
+      // Two complete pools and a final single batch. Interrupt the first
+      // repair, then compare the next full permutation with a cold trace.
+      const odd = { ...profile, batches: 13 };
+      r.setScene(scene, odd);
+      while (r.active < r.batches) step(0);
+      for (const pose of [0.02, 0.04, 0.04, 0.04, 0.06, 0.08]) step(pose);
+      while (r.active < r.batches) step(0.08);
+      const staggered = await download(r.links);
+      r.setScene(scene, odd);
+      while (r.active < r.batches) step(0.08, true);
+      const exact = await download(r.links);
+      if (exact.some((v, i) => v !== staggered[i])) throw Error('Stale endpoint after staggered repair');
+      report[scene.id].staggered = exact.length;
+    }
   }
   r.destroy();
   return report;

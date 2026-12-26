@@ -1,6 +1,15 @@
 import { add, basis, mul, rad, sub, transform } from './math.js';
 import { ELLIPSOID, leafWord } from './geometry.js';
 
+// Each group shares a six-batch estimate of stable light in gatherMoving.
+// Visit one batch per group before visiting the next lane. Even a short
+// final group is visited exactly once per lane that it contains.
+export function repairOrder(batches) {
+  const order = [];
+  for (let lane = 0; lane < 6; lane++) for (let i = lane; i < batches; i += 6) order.push(i);
+  return order;
+}
+
 // Rigid motion keeps a stable mapping from surface points to card texels.
 // The original mesh stays on the GPU. Apply the same transform to the
 // analytic primitives on the host and to raster vertices in the shader.

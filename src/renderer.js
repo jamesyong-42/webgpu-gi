@@ -1,5 +1,5 @@
 import { cross, dot, mul, orbit, rad, sub, unit, up } from './math.js';
-import { motionAt, refit, sweptBounds } from './motion.js';
+import { motionAt, refit, repairOrder, sweptBounds } from './motion.js';
 import { buildAtlas, buildBvh, buildMesh, buildPanels, packObjects } from './geometry.js';
 import { shaderSource } from './resources.js';
 import { sampleMask } from './sample-mask.js';
@@ -282,6 +282,9 @@ export class Renderer {
     this.sunActive = false;
     this.motion = 0;
     this.firstBatch = 0;
+    this.repairOrder = repairOrder(batches);
+    this.interleave = false;
+    this.recovering = false;
     this.initialized = 0;
     this.sweep = sweptBounds(scene);
     const panels = buildPanels(scene, profile.areaLights);
@@ -382,6 +385,7 @@ export class Renderer {
         26: panelBuffer,
       }),
       filterCards: this.group('filterCards', {
+        0: common[0],
         3: common[3],
         4: tiles[4],
         10: indirect[1 - i],
@@ -574,6 +578,8 @@ export class Renderer {
       // Only repaired or provably stable paths may enter the next gather.
       this.firstBatch = (this.firstBatch + this.active) % this.batches;
       this.active = 0;
+      // Never switch order midway through a partially initialized cache.
+      this.interleave = this.initialized === this.batches;
     }
     const { sun, emission, sky, intensity, skyColor } = lighting;
     const lightKey = [...sun, ...skyColor, ...intensity, sky, emission].join(',');
@@ -609,7 +615,8 @@ export class Renderer {
     if (changed) this.viewSamples = 0;
     if (dirty) {
       this.age = 0;
-      this.solveTarget = Math.max(this.batches - this.active, 16) + 2;
+      this.recovering = warm && this.initialized === this.batches;
+      this.solveTarget = Math.max(this.batches - this.active, this.recovering ? 4 : 16) + 2;
     }
     const solve = forceSolve || !this.settled;
     const build = this.active < this.batches;
@@ -649,9 +656,29 @@ export class Renderer {
     const columns = shadeColumns(width, state, previous, reusable, this.hasGloss);
     const bloom = state.glow > 0 && (columns !== null || !(previous.glow > 0));
     const { center, radius } = this.scene.bounds;
-    const prior = dirty && !warm ? 0 : 1;
+    let prior = dirty && !warm ? 0 : 1;
+    // A common multiplier on all emitters scales every bounce. In an
+    // otherwise unlit scene this prediction is exact. A dim sky tempers
+    // the gain, and the next gathers correct the remaining discrepancy.
+    if (
+      warm &&
+      !moved &&
+      !sunActive &&
+      this.panelGroup &&
+      sky === this.prevSources[0] &&
+      emission !== this.prevSources[1]
+    ) {
+      const ratio = (emission + sky) / (this.prevSources[1] + sky);
+      prior = Math.min(1.25, Math.max(0.8, ratio));
+    }
     const coarse = this.age < 6 || this.active < this.batches;
-    const fresh = replace || !prior || refine ? 1 : moved ? 0.34 : warm ? 0.55 : 0.8;
+    let fresh = 0.8;
+    if (replace || !prior || refine) fresh = 1;
+    else if (moved) fresh = 0.34;
+    else if (warm) fresh = prior === 1 ? 0.55 : 0.25;
+    // Keep the last moving estimate while new visibility accumulates.
+    // A hard cut or either final complete sweep still replaces history.
+    else if (this.recovering && !forceSolve) fresh = Math.min(4, this.active + 1) / 20;
     const viewHistory = samples === 0 ? 0 : Math.min(samples / (samples + 1), coarse ? 0.62 : 0.875);
     const projection = [
       ...eye,
@@ -664,6 +691,11 @@ export class Renderer {
       shift[1],
     ];
     this.reprojected = Boolean(tracking && reproject);
+    // During repairs, gather stable neighbors and only the current batch
+    // of moving rays. Once every slot is current the full solve takes over.
+    const ordinal = (this.firstBatch + this.active) % this.batches;
+    const pool = build && this.interleave;
+    const batch = pool ? this.repairOrder[ordinal] : ordinal;
     const data = new Float32Array([
       ...projection,
       ...sun,
@@ -685,13 +717,13 @@ export class Renderer {
       state.mode,
       state.split,
       viewHistory,
-      (this.firstBatch + this.active) % this.batches,
+      batch,
       this.batches,
-      Math.min(this.active + 1, this.batches),
+      pool ? 1 : Math.min(this.active + 1, this.batches),
       this.steps,
       1 - fresh,
       prior,
-      this.firstBatch,
+      pool ? batch : this.firstBatch,
       this.profile.haze ? state.haze : 0,
       ...this.transform.slice(0, 10),
       columns?.start ?? 0,
@@ -700,7 +732,7 @@ export class Renderer {
       state.glow,
       phase,
       Number(state.reflections),
-      Number(moved && this.initialized === this.batches),
+      Number(pool),
       ...(this.reprojected ? previous.projection : new Float32Array(16)),
     ]);
     this.device.queue.writeBuffer(this.uniform, 0, data);

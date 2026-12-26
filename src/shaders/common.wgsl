@@ -13,7 +13,7 @@ struct Frame {
   screen: vec4f, // resolution, jitter in pixels
   display: vec4f, // exposure, display mode, split fraction, history weight
   solve: vec4f, // link batch, link capacity (batches), active batches, step
-  settings: vec4f, // history contribution, previous valid, first valid batch, haze
+  settings: vec4f, // history contribution, prior radiance gain, first valid batch, haze
   pivot: vec4f, // initial pivot, first moving primitive
   moved: vec4f, // new pivot, one past last moving primitive
   rotation: vec4f, // cosine and sine of yaw, first and past-last columns to resolve

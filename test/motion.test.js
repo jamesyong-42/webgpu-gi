@@ -1,9 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBvh, sceneBuilder } from '../src/geometry.js';
-import { motionAt, refit, sweptBounds } from '../src/motion.js';
+import { motionAt, refit, repairOrder, sweptBounds } from '../src/motion.js';
 import { scenes } from '../src/scenes.js';
 import { sub } from '../src/math.js';
+
+test('staggered repair visits every batch exactly once, including a short final group', () => {
+  for (let count = 1; count <= 256; count++) {
+    const order = repairOrder(count);
+    assert.equal(order.length, count);
+    assert.equal(new Set(order).size, count);
+    for (const i of order) assert(i >= 0 && i < count);
+    const groups = Math.ceil(count / 6);
+    for (let i = 0; i < groups; i++) assert.equal(order[i], i * 6);
+  }
+  assert.deepEqual(repairOrder(13), [0, 6, 12, 1, 7, 2, 8, 3, 9, 4, 10, 5, 11]);
+});
 
 for (const scene of scenes) {
   test(scene.name + ' refits all dynamic bounds and can return exactly to rest', () => {

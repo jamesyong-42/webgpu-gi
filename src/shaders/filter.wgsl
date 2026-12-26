@@ -62,7 +62,12 @@ fn filterCards(@builtin(global_invocation_id) gid: vec3u) {
     sum = neighborhood(p, rect.xy, hi, mask, vec4f(-1));
   }
   if (sum.w >= 0.) {
-    sum = neighborhood(p, rect.xy, hi, mask, sum);
+    // During edits, keep the fast result if smoothing changes the center
+    // by less than the estimated noise. Always refine a complete sweep.
+    let delta = textureLoad(indirectMap, p, 0).rgb - sum.rgb;
+    if (frame.center.w > .5 || dot(delta, delta) > .55 * sum.w) {
+      sum = neighborhood(p, rect.xy, hi, mask, sum);
+    }
   }
   textureStore(filteredOut, p, vec4f(sum.rgb, f32(mask & 1023u)));
 }

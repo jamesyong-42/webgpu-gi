@@ -329,13 +329,20 @@ fn bounce(@builtin(global_invocation_id) gid: vec3u) {
     return;
   }
   let a = address(i);
-  let old = textureLoad(indirectMap, a.xy, 0).rgb;
+  let history = textureLoad(indirectMap, a.xy, 0);
+  let old = history.rgb * frame.settings.y;
   let estimate = gatherActive(i, count);
   let factor = select(1., 4. / 3., frame.sweepHi.w > 0.);
   let light = mix(estimate.rgb * factor, old, frame.settings.x);
   let direct = textureLoad(directMap, a.xy, 0).rgb;
-  // Negative alpha leaves the progressive display filter in its fast mode.
-  let noise = clamp(estimate.w * factor * factor, -1., 65504.);
+  // A complete sweep initializes variance from the two disjoint groups.
+  // During edits, propagate it using the squared change of the blended
+  // estimate. A negative alpha still means the cache has no reliable prior.
+  var noise = clamp(estimate.w * factor * factor, -1., 65504.);
+  if (noise < 0. && history.w >= 0. && frame.settings.x > 0.) {
+    let update = light - old;
+    noise = min(65504., frame.settings.x * history.w * sq(frame.settings.y) + .5 * dot(update, update));
+  }
   textureStore(indirectOut, a.xy, vec4f(light, noise));
   textureStore(outgoingOut, a.xy, vec4f(direct + reflectance(objects[a.id]) * light, 1));
 }
