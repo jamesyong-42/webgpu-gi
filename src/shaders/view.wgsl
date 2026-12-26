@@ -144,6 +144,40 @@ fn irradiance(o: ObjectData, id: u32, p: vec3f) -> vec3f {
   return sampleCard(uv.xy, atlas);
 }
 
+// The smooth sculpture uses overlapping cylinders for ray queries.
+// End rows can lie inside the next primitive. Sample the center of
+// each segment and wrap the azimuth within its card instead.
+fn tubeRing(id: u32, n: vec3f, atlas: vec2f) -> vec3f {
+  let o = objects[id];
+  let card = vec4f(cards[6u * id]);
+  let angle = atan2(dot(n, o.z.xyz), dot(n, o.x.xyz));
+  let x = (.5 + angle / TAU) * card.z;
+  let center = card.xy + vec2f(0., .5 * card.w);
+  let u = clamp(x, .5, card.z - .5);
+  let a = textureSampleLevel(indirectMap, linearFilter, (center + vec2f(u, 0.)) / atlas, 0).rgb;
+  if (x == u) {
+    return a;
+  }
+  let wrap = center + vec2f(card.z - u, 0.);
+  let b = textureSampleLevel(indirectMap, linearFilter, wrap / atlas, 0).rgb;
+  return mix(a, b, abs(x - u));
+}
+
+fn tubeIrradiance(o: ObjectData, id: u32, p: vec3f, n: vec3f) -> vec3f {
+  let first = u32(o.z.w) - 1u;
+  let end = u32(o.y.w);
+  let prev = select(id - 1u, end - 1u, id == first);
+  let next = select(id + 1u, first, id + 1u == end);
+  // Project the centerline, independent of which side of a bend is
+  // visible. tube() uses a half-length of .52 times the ring spacing.
+  let delta = p - n * o.radius.x - o.center.xyz;
+  let t = .52 * dot(delta, o.y.xyz) / o.radius.y;
+  let atlas = vec2f(textureDimensions(indirectMap));
+  let a = tubeRing(id, n, atlas);
+  let b = tubeRing(select(prev, next, t > 0.), n, atlas);
+  return mix(a, b, min(.5, abs(t)));
+}
+
 fn viewMode(x: f32) -> u32 {
   if (frame.display.y == 3.) {
     return select(1u, 0u, x < frame.display.z);
@@ -155,6 +189,7 @@ fn diffuseLighting(
   o: ObjectData,
   id: u32,
   p: vec3f,
+  n: vec3f,
   sunCosine: f32,
   color: vec3f,
   mode: u32,
@@ -167,7 +202,11 @@ fn diffuseLighting(
     emit = o.light.rgb * frame.sky.w;
   }
   if (mode != 0u) {
-    incoming += irradiance(o, id, p) * contact;
+    if (o.z.w > 0.) {
+      incoming += tubeIrradiance(o, id, p, n) * contact;
+    } else {
+      incoming += irradiance(o, id, p) * contact;
+    }
   }
   return emit + color * (1. - o.light.w) * incoming;
 }
@@ -177,7 +216,7 @@ fn reflectedRadiance(p: vec3f, ray: vec3f, h: Hit, mode: u32, diameter: f32) -> 
   let o = objects[h.id];
   let n = hitNormal(o, q);
   let color = baseColor(o, q, n, ray, diameter);
-  return diffuseLighting(o, h.id, q, sunVisibility(q, n), color, mode, 1.);
+  return diffuseLighting(o, h.id, q, n, sunVisibility(q, n), color, mode, 1.);
 }
 
 // GGX with Schlick Fresnel and correlated Smith visibility. Sunlight is
@@ -346,7 +385,7 @@ fn localLight(pos: vec4f, depth: f32, ray: vec3f, surface: vec4f) -> LocalLight 
   if (mode != 2u) {
     sunCosine = visibleSun(p, n, vec2u(pos.xy));
   }
-  var c = diffuseLighting(o, id, p, sunCosine, color, mode, contact);
+  var c = diffuseLighting(o, id, p, n, sunCosine, color, mode, contact);
   let f0 = mix(vec3f(.04), color, metal);
   var sunSpecular = vec3f(0);
   if (sunCosine > 0. && rough > .13) {

@@ -30,8 +30,8 @@ struct ObjectData {
   center: vec4f, // xyz, primitive type
   radius: vec4f, // half extents, finish
   x: vec4f, // xyz, material scale
-  y: vec4f, // xyz, smooth tube (+1) or negative one-based panel index
-  z: vec4f, // xyz, smooth tube group, zero for disjoint shapes
+  y: vec4f, // xyz, past-last tube index or negative one-based panel index
+  z: vec4f, // xyz, one-based first tube index, zero for disjoint shapes
   diffuse: vec4f, // base color, perceptual roughness
   light: vec4f, // emission, metallic
 }

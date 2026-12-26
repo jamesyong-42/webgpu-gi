@@ -100,6 +100,11 @@ export function buildPanels(scene, enabled) {
 
 // Corresponds to ObjectData in common.wgsl. All fields are vec4-aligned.
 export function packObjects(objects, panelKeys) {
+  // Tubes occupy contiguous ranges. Reuse the positive tube flag for
+  // the end index so that the view can wrap across the closing ring.
+  const ends = new Map();
+  for (let i = 0; i < objects.length; i++)
+    if (objects[i].smoothGroup) ends.set(objects[i].smoothGroup, i + 1);
   return new Float32Array(
     objects.flatMap((o, id) => [
       ...o.center,
@@ -109,7 +114,7 @@ export function packObjects(objects, panelKeys) {
       ...o.axes[0],
       o.scale,
       ...o.axes[1],
-      o.rings ? 1 : (panelKeys?.[id] ?? 0),
+      o.rings ? (ends.get(o.smoothGroup) ?? 1) : (panelKeys?.[id] ?? 0),
       ...o.axes[2],
       o.smoothGroup ?? 0,
       ...o.albedo,
