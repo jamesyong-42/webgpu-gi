@@ -10,8 +10,56 @@ const data = async (name) =>
 const quality = await data('quality');
 const paired = await data('paired');
 const profiles = await data('profiles');
+const recovery = await data('recovery');
 const paths = await data('paths');
+const dense = await data('paths-full');
 const keys = ['baseline', 'candidate'];
+
+// Recompute from the two CPU runs and published half-floats. The tracer
+// uses the equivalent noise subtraction identity for the cross error.
+const bytes = await readFile(new URL('../study/cornell.bin', import.meta.url));
+const cpuFields = unpackFields(new Uint8Array(bytes).buffer, quality.balanced.candidate.cornell.receivers);
+function verifyPaths(points, stats) {
+  assert.equal(points.length, stats.receivers);
+  const close = (a, b) => assert(Math.abs(a - b) < 1e-10, a + ' differs from ' + b);
+  for (const [name, field] of Object.entries(cpuFields)) {
+    let energy = 0,
+      error = 0,
+      noise = 0,
+      cross = 0,
+      product = 0,
+      sum = 0,
+      difference = 0;
+    for (const { index, A, B } of points) {
+      for (let i = 0; i < 3; i++) {
+        const x = field[index * 3 + i];
+        const mean = (A[i] + B[i]) / 2;
+        energy += mean * mean;
+        error += (x - mean) ** 2;
+        noise += ((A[i] - B[i]) / 2) ** 2;
+        product += A[i] * B[i];
+        cross += (x - A[i]) * (x - B[i]);
+        sum += mean;
+        difference += x - mean;
+      }
+    }
+    close(Math.sqrt(noise / energy), stats.estimatedNoise);
+    close(Math.sqrt(error / energy), stats[name].normalizedRMSE);
+    close(difference / sum, stats[name].relativeBias);
+    if ('crossSquaredError' in stats[name]) close(cross / product, stats[name].crossSquaredError);
+  }
+}
+for (const run of [paths, dense]) {
+  assert.equal(run.signature, quality.balanced.layouts.cornell.signature);
+  assert.equal(new Set(run.receivers.map((p) => p.index)).size, run.receivers.length);
+  verifyPaths(run.receivers, run.overall);
+  for (const [id, surface] of run.surfaces.entries())
+    verifyPaths(
+      run.receivers.filter((p) => p.id === id),
+      surface
+    );
+}
+
 await inBrowser(async (page, url) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined }));
   await page.goto(url + '?scene=atrium');
@@ -92,6 +140,51 @@ await inBrowser(async (page, url) => {
     assert.match(await page.locator('#sample').textContent(), /^Cell 1, 1 /);
     await page.locator('#map-mode').selectOption('displayed');
     assert(await page.locator('#ramp').isVisible());
+    for (const edit of ['relight', 'motion']) {
+      await page.locator('[data-edit="' + edit + '"]').click();
+      assert.equal(new URL(page.url()).searchParams.get('edit'), edit);
+      assert(await page.locator('#held').isVisible());
+      assert.equal(await page.locator('#path-action').inputValue(), edit);
+      const sequence = recovery.sequence.scenes[scene][edit];
+      const cursor = page.locator('#path-step');
+      for (const metric of ['normalizedRMSE', 'changeError']) {
+        await page.locator('#path-metric').selectOption(metric);
+        for (const [key, step] of [
+          ['Home', 1],
+          ['ArrowRight', 2],
+          ['End', 12],
+        ]) {
+          await cursor.press(key);
+          assert.equal(await page.locator('#step-label').innerText(), 'Step ' + step);
+          const expected = keys.flatMap((version) => {
+            const s = sequence[version].displayed;
+            return [s.frames[step][metric], s[metric]].map((n) => (100 * n).toFixed(2) + '%');
+          });
+          assert.deepEqual(await page.locator('.timeline td').allTextContents(), expected);
+          const spoken = await cursor.getAttribute('aria-valuetext');
+          assert(spoken.includes(expected[0]) && spoken.includes(expected[2]));
+        }
+      }
+      assert.equal(await page.locator('#path-plot polyline').count(), 2);
+      const box = await cursor.boundingBox();
+      await cursor.hover({ position: { x: 8 + (box.width - 16) * (4 / 11), y: 24 } });
+      await page.waitForFunction(() => document.querySelector('#path-step').value === '5');
+      for (const field of ['raw', 'displayed']) {
+        await page.locator('#field').selectOption(field);
+        for (const time of ['0', '1', '3', '7', '15', 'settled']) {
+          await page.locator('#held').selectOption(time);
+          const expected = keys.map((key) => {
+            const editData = recovery.balanced[key][scene][96][edit];
+            const index = time === 'settled' ? editData.extra : Math.min(editData.extra, Number(time));
+            return (100 * editData.frames[index][field].normalizedRMSE).toFixed(2) + '%';
+          });
+          assert.deepEqual(await labels('#lighting'), expected);
+        }
+      }
+    }
+    await page.locator('[data-edit="rest"]').click();
+    assert(await page.locator('#held').isHidden());
+    assert(!new URL(page.url()).searchParams.has('edit'));
     for (const preset of ['performance', 'balanced']) {
       const toggle = page.locator('[data-timing="' + preset + '"]');
       await toggle.click();
@@ -136,6 +229,7 @@ await inBrowser(async (page, url) => {
   // Verify all 16 error labels against the tracer's own aggregate statistics.
   const reference = page.locator('#reference');
   await reference.selectOption('paths');
+  await page.waitForFunction(() => !document.getElementById('reference').disabled);
   assert.equal(new URL(page.url()).searchParams.get('reference'), 'paths');
   for (const [id, stats] of paths.surfaces.entries()) {
     await page.locator('#surface').selectOption(String(id));
@@ -168,7 +262,25 @@ await inBrowser(async (page, url) => {
   await reference.selectOption('atlas');
   assert.equal(new URL(page.url()).searchParams.has('reference'), false);
   assert.equal(await canvas.evaluate((c) => c.width), 64);
+  await reference.selectOption('dense');
+  await page.waitForFunction(() => !document.getElementById('reference').disabled);
+  assert.equal(new URL(page.url()).searchParams.get('reference'), 'dense');
+  for (const [id, stats] of dense.surfaces.entries()) {
+    await page.locator('#surface').selectOption(String(id));
+    assert((await page.locator('#map-info').innerText()).startsWith(stats.receivers + ' points'));
+    for (const [mode, suffix] of [
+      ['displayed-light', ''],
+      ['raw', 'Raw'],
+    ]) {
+      await page.locator('#map-mode').selectOption(mode);
+      assert.deepEqual(
+        await labels('#map-view'),
+        ['original', 'updated'].map((key) => (100 * stats[key + suffix].normalizedRMSE).toFixed(2) + '%')
+      );
+    }
+  }
   await reference.selectOption('paths');
+  await page.waitForFunction(() => !document.getElementById('reference').disabled);
   for (const [width, height] of [
     [1440, 900],
     [1024, 768],

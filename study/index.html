@@ -120,8 +120,26 @@
                 <option value="raw">Raw</option>
               </select>
             </div>
+            <div class="switch timing-preset" role="group" aria-label="Lighting test">
+              <button data-edit="rest" aria-pressed="true">At rest</button>
+              <button data-edit="relight" aria-pressed="false">Relight</button>
+              <button data-edit="motion" aria-pressed="false">Move object</button>
+            </div>
+            <label id="recovery" hidden>
+              After 12 changes
+              <select id="held">
+                <option value="0">Last change</option>
+                <option value="1">+1 frame</option>
+                <option value="3">+3 frames</option>
+                <option value="7">+7 frames</option>
+                <option value="15">+15 frames</option>
+                <option value="settled">Settled</option>
+              </select>
+            </label>
             <div id="lighting" class="chart" role="group" aria-label="Normalized RMS error"></div>
-            <p>Balanced · 96 rays per texel. Compared with 1,024 rays per texel on the same surfaces.</p>
+            <p id="lighting-note">
+              Balanced · 96 rays per texel. Compared with 1,024 rays per texel on the same surfaces.
+            </p>
           </section>
           <section>
             <div class="metric-title">
@@ -182,7 +200,8 @@
                 Reference <span id="atlas-source">1,024 rays</span>
                 <select id="reference" aria-label="Reference lighting" hidden>
                   <option value="atlas">1,024 rays</option>
-                  <option value="paths">CPU paths</option>
+                  <option value="paths">CPU grid</option>
+                  <option value="dense">CPU dense</option>
                 </select>
               </figcaption>
               <div class="map-plane">
@@ -212,6 +231,50 @@
           <p id="map-caption"></p>
         </div>
       </section>
+      <section class="timeline" aria-labelledby="timeline-title" hidden>
+        <div class="map-controls">
+          <h2 id="timeline-title">Lighting in motion</h2>
+          <div>
+            <select id="path-action" aria-label="Continuous edit">
+              <option value="motion">Move object</option>
+              <option value="relight">Relight</option>
+            </select>
+            <select id="path-metric" aria-label="Error during edits">
+              <option value="normalizedRMSE">Lighting error</option>
+              <option value="changeError">Change error</option>
+            </select>
+          </div>
+        </div>
+        <p id="path-description"></p>
+        <div class="plot-grid">
+          <div class="plot">
+            <svg id="path-plot" aria-hidden="true"></svg>
+            <input type="range" id="path-step" min="1" max="12" value="12" aria-label="Edit step" />
+          </div>
+          <table aria-label="Filtered lighting during continuous edits">
+            <thead>
+              <tr>
+                <th scope="col">Renderer</th>
+                <th scope="col" id="step-label">Step 12</th>
+                <th scope="col">All 12</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Original</th>
+                <td></td>
+                <td></td>
+              </tr>
+              <tr>
+                <th scope="row">Updated</th>
+                <td></td>
+                <td></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p id="path-note"></p>
+      </section>
       <section class="method">
         <h2>How to read the comparison</h2>
         <div>
@@ -225,8 +288,14 @@
             Lower values are better for lighting error and frame time. Lighting error is normalized RMS
             error in linear RGB on selected surfaces before exposure and tone mapping. The reference shares
             the renderer’s geometry and materials. Choose Raw to inspect the estimate before spatial
-            filtering. In Color Study, choose <b>CPU paths</b> under Reference for an independent comparison
-            at 241 points. The CPU traces each bounce through the scene without a surface cache.
+            filtering. Color Study also has two independent references. <b>CPU grid</b> traces more paths at
+            241 points. <b>CPU dense</b> checks all 10,895 exposed texel centers. Both trace every bounce
+            without a surface cache.
+          </p>
+          <p>
+            Relight and Move object each end at the pose and lighting in the still image. Choose an extra
+            frame count to see how the lighting settles once the edits stop. Once a renderer finishes
+            solving, its last value stays on the chart. The surface maps above always use the at-rest test.
           </p>
           <p>
             The frame test alternates the two versions on the same adapter. It times each submission through
@@ -244,7 +313,9 @@
           >Validation notes</a
         >
         <a href="../docs/quality.json">Light data</a>
-        <a href="../docs/paths.json">CPU paths</a>
+        <a href="../docs/recovery.json">Lighting edits</a>
+        <a href="../docs/paths.json">CPU grid</a>
+        <a href="../docs/paths-full.json">CPU dense</a>
         <a href="../docs/paired.json">Timings</a>
         <a href="../docs/profiles.json">Memory data</a>
       </footer>

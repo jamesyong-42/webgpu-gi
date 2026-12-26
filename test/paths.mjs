@@ -9,7 +9,8 @@ import { compareFields, pathGridSize, unpackFields } from '../study/fields.js';
 import { createPathSampler } from './path-reference.mjs';
 
 const root = process.argv[2] ?? '.';
-const side = Number(process.env.STRATA || 256);
+const dense = process.env.DENSE === '1';
+const side = Number(process.env.STRATA || (dense ? 96 : 256));
 assert(Number.isInteger(side) && side > 0);
 const scene = scenes.find((s) => s.id === 'cornell');
 const light = initialState(scene).lighting;
@@ -26,8 +27,8 @@ const bytes = await readFile(join(root, 'study/cornell.bin'));
 const fields = unpackFields(new Uint8Array(bytes).buffer, quality.balanced.candidate.cornell.receivers);
 const receivers = [];
 let first = 0;
-// One sample from each cell in a regular 8 by 8 grid on each receiver.
-// Use the real texel centers, omitting points inside another solid.
+// Use each texel or one texel in each cell of a regular 8 by 8 grid.
+// Both modes omit points inside another solid.
 const sides = [
   [1, 1],
   [2, 1],
@@ -41,21 +42,25 @@ for (const [id, [axis, sign]] of sides.entries()) {
   const normal = [0, 0, 0];
   normal[axis] = sign;
   const [a, b] = [0, 1, 2].filter((j) => j !== axis);
-  for (let y = 0; y < pathGridSize; y++)
-    for (let x = 0; x < pathGridSize; x++) {
-      const i = Math.floor(((x + 0.5) * w) / pathGridSize),
-        j = Math.floor(((y + 0.5) * h) / pathGridSize);
+  const cols = dense ? w : pathGridSize,
+    rows = dense ? h : pathGridSize;
+  for (let y = 0; y < rows; y++) {
+    if (dense && y % 8 === 0) console.error(new Date().toISOString(), 'Surface', id, 'row', y, 'of', rows);
+    for (let x = 0; x < cols; x++) {
+      const i = Math.floor(((x + 0.5) * w) / cols),
+        j = Math.floor(((y + 0.5) * h) / rows);
       const index = first + j * w + i;
       const p = [...o.center];
       p[axis] += sign * (o.half[axis] + 1e-6);
       p[a] += o.half[a] * ((2 * (i + 0.5)) / w - 1);
       p[b] += o.half[b] * ((2 * (j + 0.5)) / h - 1);
       if (!sampler.outside(p)) continue;
-      const seed = Math.imul(index + 1, 0x9e3779b1);
+      const seed = Math.imul(index + 1, 0x9e3779b1) ^ (dense ? 0x6abc7e2d : 0);
       const A = sampler.estimate(p, normal, side, seed ^ 0x34cadd13);
       const B = sampler.estimate(p, normal, side, seed ^ 0x89ec2b46);
       receivers.push({ id, index, A, B });
     }
+  }
   first += w * h;
 }
 assert.equal(first * 3, fields.reference.length);
@@ -75,6 +80,12 @@ function stats(points) {
       normalizedRMSE: compareFields(mean, selected).error,
       relativeBias: selected.reduce((s, x) => s + x, 0) / total - 1,
     };
+    // Removing the estimated noise energy from numerator and denominator
+    // gives sum((X-A)·(X-B)) / sum(A·B). The ratio is still an estimate.
+    if (dense) {
+      const noise = result.estimatedNoise ** 2;
+      result[k].crossSquaredError = (result[k].normalizedRMSE ** 2 - noise) / (1 - noise);
+    }
   }
   return result;
 }
@@ -91,6 +102,6 @@ console.log(
       receivers,
     },
     null,
-    2
+    dense ? undefined : 2
   )
 );

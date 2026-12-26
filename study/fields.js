@@ -48,23 +48,24 @@ export function compareFields(reference, estimate, valid) {
   return { error: Math.sqrt(sum / energy), errors };
 }
 
-// The CPU tracer evaluates one texel center in each of 8 × 8 strata.
+// The CPU tracer evaluates every texel center or one in each of 8 × 8 strata.
 // Preserve empty strata. A sample inside another solid has no meaningful
 // incident light, and must not contribute to the RMS denominator.
 export const pathGridSize = 8;
-export function pathGrids(layout, fields, paths) {
+export function pathGrids(layout, fields, paths, dense = false) {
   if (paths.signature !== layout.signature || paths.scene !== layout.id)
     throw Error('Unrelated path measurements');
   const points = new Map(paths.receivers.map((point) => [point.index, point]));
-  const n = pathGridSize;
   let first = 0,
     matched = 0;
   const grids = layout.rectangles.map(([, , w, h], id) => {
-    const samples = Object.fromEntries(planes.map((key) => [key, new Float64Array(3 * n * n)]));
-    const valid = new Uint8Array(n * n);
-    for (let i = 0; i < n * n; i++) {
-      const x = Math.floor((((i % n) + 0.5) * w) / n);
-      const y = Math.floor(((Math.floor(i / n) + 0.5) * h) / n);
+    const width = dense ? w : pathGridSize;
+    const height = dense ? h : pathGridSize;
+    const samples = Object.fromEntries(planes.map((key) => [key, new Float64Array(3 * width * height)]));
+    const valid = new Uint8Array(width * height);
+    for (let i = 0; i < width * height; i++) {
+      const x = Math.floor((((i % width) + 0.5) * w) / width);
+      const y = Math.floor(((Math.floor(i / width) + 0.5) * h) / height);
       const index = first + y * w + x;
       const point = points.get(index);
       if (!point) continue;
@@ -79,7 +80,7 @@ export function pathGrids(layout, fields, paths) {
       }
     }
     first += w * h;
-    return { samples, valid, stats: paths.surfaces[id] };
+    return { width, height, samples, valid, stats: paths.surfaces[id] };
   });
   if (matched !== paths.receivers.length) throw Error('Path outside the sampled grid');
   return { grids, pathsPerPoint: paths.pathsPerReceiver };

@@ -29,7 +29,7 @@ export function serve(port = 3000, host = '127.0.0.1') {
       const path = relative === 'study/' ? 'study/index.html' : relative || 'index.html';
       if (
         !/^(index\.html|style\.css|lab\.js|(?:src|assets|study)\/[\w/-]+\.[a-z0-9]+)$/.test(path) &&
-        !/^docs\/(quality|profiles|paired)\.json$/.test(path)
+        !/^docs\/(quality|profiles|paired|paths|paths-full|recovery)\.json$/.test(path)
       )
         throw Error('Unknown file');
       const body = await readFile(new URL(path, root));

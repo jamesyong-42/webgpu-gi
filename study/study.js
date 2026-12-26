@@ -1,4 +1,5 @@
 import { selectSurfaceMaps } from './map-view.js';
+import { selectTimeline } from './timeline.js';
 
 const $ = (name) => document.getElementById(name);
 const scenes = {
@@ -23,6 +24,11 @@ const scenes = {
 };
 const buttons = [...document.querySelectorAll('[data-scene]')];
 const presets = [...document.querySelectorAll('[data-timing]')];
+const edits = [...document.querySelectorAll('[data-edit]')];
+const queryEdit = new URLSearchParams(location.search).get('edit');
+let edit = ['motion', 'relight'].includes(queryEdit) ? queryEdit : 'rest';
+if (edit !== 'rest') $('path-action').value = edit;
+const restNote = $('lighting-note').textContent;
 let timing = 'performance';
 const query = new URLSearchParams(location.search).get('scene');
 let scene = Object.hasOwn(scenes, query) ? query : 'nocturne';
@@ -67,14 +73,31 @@ function barChart(target, values, format) {
 }
 function showData() {
   if (!results) return;
-  const [quality, paired, profiles] = results;
+  const [quality, paired, profiles, recovery] = results;
   const versions = ['baseline', 'candidate'];
   const field = $('field').value;
+  const dynamic = edit !== 'rest';
+  const step = $('held').value === 'settled' ? Infinity : Number($('held').value);
+  for (const button of edits) button.setAttribute('aria-pressed', button.dataset.edit === edit);
+  $('recovery').hidden = !dynamic;
+  const counts = [];
   const error = versions.map((key) => {
+    if (dynamic) {
+      const result = recovery.balanced[key][scene][96][edit];
+      counts.push(result.extra);
+      return result.frames[Math.min(result.extra, step)][field].normalizedRMSE;
+    }
     const row = quality.balanced[key][scene][96];
     return (field === 'raw' ? row.settled.raw : row.displayed).normalizedRMSE;
   });
   barChart($('lighting'), error, (v) => (v * 100).toFixed(2) + '%');
+  $('lighting-note').textContent = dynamic
+    ? 'Balanced · The original lighting settled in ' +
+      counts[0] +
+      ' extra frames. The update took ' +
+      counts[1] +
+      '.'
+    : restNote;
   const run = paired[timing][scene];
   const phase = run[$('phase').value];
   barChart(
@@ -124,12 +147,19 @@ function select(id) {
   $('live').href = '../?scene=' + id;
   wipe();
   showData();
-  if (results) selectSurfaceMaps(id, results[0].balanced.layouts[id]);
+  if (results) {
+    selectSurfaceMaps(id, results[0].balanced.layouts[id]);
+    selectTimeline(id, results[3].sequence);
+  }
 }
 for (const button of buttons)
   button.onclick = () => {
     const id = button.dataset.scene;
-    history.replaceState(null, '', '?scene=' + id);
+    const url = new URL(location.href);
+    url.searchParams.set('scene', id);
+    url.searchParams.delete('reference');
+    url.hash = '';
+    history.replaceState(null, '', url);
     select(id);
   };
 for (const button of presets)
@@ -138,7 +168,20 @@ for (const button of presets)
     for (const item of presets) item.setAttribute('aria-pressed', item === button);
     showData();
   };
-for (const field of ['phase', 'profile']) $(field).onchange = showData;
+for (const button of edits)
+  button.onclick = () => {
+    edit = button.dataset.edit;
+    if (edit !== 'rest') {
+      $('path-action').value = edit;
+      $('path-action').dispatchEvent(new Event('change'));
+    }
+    const url = new URL(location.href);
+    if (edit === 'rest') url.searchParams.delete('edit');
+    else url.searchParams.set('edit', edit);
+    history.replaceState(null, '', url);
+    showData();
+  };
+for (const field of ['phase', 'profile', 'held']) $(field).onchange = showData;
 $('field').onchange = () => {
   const map = $('map-mode');
   map.value = $('field').value + (map.value.endsWith('-light') ? '-light' : '');
@@ -151,7 +194,7 @@ $('map-mode').addEventListener('change', () => {
 select(scene);
 try {
   results = await Promise.all(
-    ['quality', 'paired', 'profiles'].map(async (file) => {
+    ['quality', 'paired', 'profiles', 'recovery'].map(async (file) => {
       const response = await fetch('../docs/' + file + '.json');
       if (!response.ok) throw Error(file);
       return response.json();
@@ -159,6 +202,7 @@ try {
   );
   showData();
   selectSurfaceMaps(scene, results[0].balanced.layouts[scene]);
+  selectTimeline(scene, results[3].sequence);
 } catch {
   results = null;
   $('error').hidden = false;

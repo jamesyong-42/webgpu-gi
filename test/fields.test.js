@@ -55,6 +55,10 @@ test('CPU probes map to exact texel centers across surface boundaries', () => {
   assert.deepEqual([...grids[1].samples.reference.slice(0, 3)], [1.5, 1, 3.5]);
   assert.deepEqual([...grids[1].samples.updatedRaw.slice(0, 3)], [8243, 8244, 8245]);
   assert.equal(grids[1].valid[1], 0);
+  const dense = pathGrids(layout, fields, paths, true);
+  assert.deepEqual([dense.grids[1].width, dense.grids[1].height], [16, 24]);
+  assert.equal(dense.grids[1].valid[17], 1);
+  assert.deepEqual([...dense.grids[1].samples.reference.slice(51, 54)], [1.5, 1, 3.5]);
   assert.throws(() => pathGrids(layout, fields, { ...paths, signature: 'stale' }), /Unrelated/);
   paths.receivers[1].index++;
   assert.throws(() => pathGrids(layout, fields, paths), /outside/);

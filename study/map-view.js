@@ -1,4 +1,4 @@
-import { compareFields, pathGrids, pathGridSize, unpackFields } from './fields.js';
+import { compareFields, pathGrids, unpackFields } from './fields.js';
 
 const $ = (name) => document.getElementById(name);
 const canvases = [...document.querySelectorAll('.map-plane canvas')];
@@ -78,12 +78,13 @@ function inspect(x, y) {
 
 function render(reset) {
   if (!source) return;
+  reset ||= !probe;
   const { layout, fields, paths } = source;
   const index = $('surface').selectedIndex;
-  const grid = $('reference').value === 'paths' && paths ? paths.grids[index] : null;
+  const grid = paths?.grids[index];
   const valid = grid?.valid;
-  const width = grid ? pathGridSize : layout.rectangles[index][2];
-  const height = grid ? pathGridSize : layout.rectangles[index][3];
+  const width = grid ? grid.width : layout.rectangles[index][2];
+  const height = grid ? grid.height : layout.rectangles[index][3];
   const start = layout.rectangles.slice(0, index).reduce((sum, [, , w, h]) => sum + w * h, 0) * 3;
   const slice = (name) =>
     grid ? grid.samples[name] : fields[name].subarray(start, start + 3 * width * height);
@@ -112,7 +113,10 @@ function render(reset) {
       : 'All three lighting maps use the same tone curve.') +
     ' Point, tap or use the arrow keys to inspect a cell.';
   const description = grid
-    ? 'Each square represents one point on an 8 × 8 grid. Gray squares lie inside other solids and are excluded. Two independent path estimates give an estimated RMS noise of ' +
+    ? (source.reference === 'dense'
+        ? 'Each square represents a texel center. '
+        : 'Each square represents one point on an 8 × 8 grid. ') +
+      'Gray squares lie inside other solids and are excluded. Two independent estimates give an RMS noise estimate of ' +
       pct(grid.stats.estimatedNoise) +
       ' on this surface.'
     : 'These maps include the whole surface, even where other objects hide it.';
@@ -151,22 +155,43 @@ canvases[0].addEventListener('keydown', (event) => {
 });
 $('surface').onchange = () => render(true);
 $('map-mode').onchange = () => render(false);
-$('reference').onchange = () => {
+// Load the larger independent measurements only on request. A slow
+// response must not replace the surface if the visitor has changed scenes.
+async function selectReference(key) {
+  const current = source;
+  const control = $('reference');
+  const status = $('map-state');
   const url = new URL(location.href);
-  if ($('reference').value === 'paths') url.searchParams.set('reference', 'paths');
-  else url.searchParams.delete('reference');
-  history.replaceState(null, '', url);
-  render(true);
-};
-
-async function loadPaths(layout, fields) {
-  if (!cache.has('paths')) {
-    const response = await fetch('../docs/paths.json');
-    if (!response.ok) throw Error('Missing CPU comparison');
-    cache.set('paths', pathGrids(layout, fields, await response.json()));
+  const file = { paths: 'paths', dense: 'paths-full' }[key];
+  status.hidden = true;
+  if (file && !cache.has(key)) {
+    control.disabled = true;
+    status.hidden = false;
+    status.textContent = 'Loading independent paths…';
+    try {
+      const response = await fetch('../docs/' + file + '.json');
+      if (!response.ok) throw Error('Missing CPU comparison');
+      cache.set(key, pathGrids(current.layout, current.fields, await response.json(), key === 'dense'));
+    } catch {
+      if (current !== source) return;
+    }
+    if (current !== source) return;
+    control.disabled = false;
+    status.hidden = cache.has(key);
+    if (!status.hidden) {
+      status.textContent = 'Could not load CPU paths. Showing the surface cache reference.';
+      key = 'atlas';
+    }
   }
-  return cache.get('paths');
+  control.value = key;
+  if (key === 'atlas') url.searchParams.delete('reference');
+  else url.searchParams.set('reference', key);
+  if (location.href !== url.href) history.replaceState(null, '', url);
+  source.reference = key;
+  source.paths = cache.get(key);
+  render(true);
 }
+$('reference').onchange = () => selectReference($('reference').value);
 
 export async function selectSurfaceMaps(scene, layout) {
   const ticket = ++request;
@@ -183,18 +208,17 @@ export async function selectSurfaceMaps(scene, layout) {
       cache.set(scene, unpackFields(await response.arrayBuffer(), count));
     }
     const fields = cache.get(scene);
-    // Keep the atlas usable if the optional CPU comparison is missing.
-    const paths = scene === 'cornell' ? await loadPaths(layout, fields).catch(() => null) : null;
     if (ticket !== request) return;
-    $('reference').hidden = !paths;
-    $('atlas-source').hidden = !!paths;
+    const comparison = scene === 'cornell';
+    $('reference').hidden = !comparison;
+    $('reference').disabled = false;
+    $('atlas-source').hidden = comparison;
     const requested = new URLSearchParams(location.search).get('reference');
-    $('reference').value = paths && requested === 'paths' ? 'paths' : 'atlas';
-    source = { layout, fields, paths };
-    render(true);
+    source = { layout, fields };
+    await selectReference(comparison && ['paths', 'dense'].includes(requested) ? requested : 'atlas');
+    if (ticket !== request) return;
     $('map-view').hidden = false;
     $('map-view').dataset.scene = scene;
-    $('map-state').hidden = true;
   } catch {
     if (ticket === request)
       $('map-state').textContent =

@@ -144,6 +144,17 @@ h2 {
   flex: 1;
   padding: 5px 0;
 }
+#recovery:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+#held {
+  color: #f6f5f0;
+}
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(315px, 28%);
@@ -337,7 +348,8 @@ select {
   font-weight: 500;
   color: #efefef;
 }
-.maps {
+.maps,
+.timeline {
   margin-top: clamp(30px, 4vw, 68px);
   border-top: 1px solid var(--rule);
   padding-top: 32px;
@@ -358,6 +370,7 @@ select {
   font-size: clamp(22px, 2.3vw, 30px);
 }
 .maps p,
+.timeline p,
 .map-legend {
   margin-top: 12px;
   color: var(--muted);
@@ -438,6 +451,76 @@ select {
   font-size: 13px;
   max-width: 100ch;
 }
+.plot-grid {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 30%);
+  gap: 5%;
+  margin: 21px 0;
+}
+.plot {
+  min-width: 0;
+  position: relative;
+}
+.plot:has(:focus-visible) {
+  outline: 2px solid var(--orange);
+  outline-offset: 4px;
+}
+#path-plot {
+  display: block;
+  width: 100%;
+  height: 190px;
+  fill: #bec0c4;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#path-step {
+  position: absolute;
+  inset: 0 7px 0 41px;
+  margin: 0;
+  width: calc(100% - 48px);
+  height: 100%;
+  cursor: crosshair;
+  opacity: 0;
+  touch-action: pan-y;
+}
+.timeline table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.timeline th,
+.timeline td {
+  font-weight: 500;
+  padding: 11px 0;
+  width: 29%;
+}
+.timeline th:first-child {
+  width: 42%;
+  text-align: left;
+}
+.timeline thead {
+  color: var(--muted);
+  font-size: 13px;
+}
+.timeline tbody tr {
+  border-top: 1px solid var(--rule);
+}
+.timeline tbody th::before {
+  content: '';
+  display: inline-block;
+  width: 21px;
+  margin: 0 8px 4px 0;
+  border-bottom: 3px dashed #a5aab3;
+}
+.timeline tbody tr:last-child th::before {
+  border-bottom: 3px solid var(--orange);
+}
+#path-note {
+  font-size: 13px;
+}
 .method {
   margin-top: clamp(30px, 4vw, 68px);
   padding: 36px 0;
@@ -488,6 +571,14 @@ footer {
   }
 }
 @media (max-width: 720px) {
+  .plot-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    margin: 15px 0;
+  }
+  .timeline {
+    padding-top: 24px;
+  }
   .map-controls div {
     width: 100%;
     gap: 6px;
