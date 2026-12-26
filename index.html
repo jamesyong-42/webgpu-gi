@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Solstice · WebGPU Light Lab</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{background:#101112;color:#eee;margin:0;font:14px system-ui}main{width:min(1400px,96vw);margin:auto}header,footer,nav,section,label{display:flex;align-items:center;gap:16px;flex-wrap:wrap}header,footer{justify-content:space-between;padding:18px 0}h1{margin:0;font-weight:500;font-size:22px;letter-spacing:-1px}small,output{font:11px monospace;letter-spacing:1px;color:#bbb}b{color:#ffc570}figure{margin:0;position:relative;background:#191a1b}canvas{width:100%;height:min(70vh,61vw);display:block;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}button{background:#242629;color:#eee;cursor:pointer;border:0;border-radius:6px;padding:10px 15px}button[aria-pressed=true]{background:#ffcb82;color:#171310}button:hover{outline:1px solid #bbb}nav{gap:5px}input{accent-color:#ffc570;width:110px}aside{position:absolute;inset:0 auto 0 50%;width:2px;background:white;cursor:ew-resize;touch-action:none}aside:after{content:'↔';position:absolute;top:48%;left:-17px;background:white;color:black;border-radius:50%;padding:8px 10px}p{color:#b5b5b5;font-size:13px}#error{color:#ffc570;white-space:pre-wrap}
+</style>
+<main>
+<header><h1><b>◒</b> Solstice &nbsp; <small>WEBGPU LIGHT LAB</small></h1>
+<nav><button data-mode="1" aria-pressed="true">Global illumination</button><button data-mode="0">Direct</button><button data-mode="2">Indirect</button><button data-mode="3">Compare</button></nav></header>
+<div id="error" role="alert"></div>
+<figure><canvas aria-label="Sunlit sculpture gallery"></canvas><aside hidden></aside></figure>
+<footer><section><label>Sun angle<input id="angle" type="range" min="-110" max="110" value="-68"></label><label>Exposure<input id="exposure" type="range" min="20" max="300" value="108"></label><button id="reset">Reset</button></section><output>Starting WebGPU…</output></footer>
+<p>Drag to orbit · Scroll to zoom · Compare shows direct lighting on the left and full GI on the right.</p>
+</main><script type="module" src="lab.js"></script></html>
