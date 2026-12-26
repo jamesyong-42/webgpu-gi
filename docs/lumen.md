@@ -11,6 +11,12 @@ Epic's Lumen separates visibility, surface shading and the final gather. The Web
 | [NVIDIA SHaRC integration](https://github.com/NVIDIA-RTX/SHARC/blob/main/docs/Integration.md#responsive-lighting) | Shorter histories respond more quickly to changing illumination. The explicit light and object controls supply the change signal without needing a spatial hash or learned detector. |
 | [Sloan et al., Precomputed Radiance Transfer](https://www.microsoft.com/en-us/research/publication/precomputed-radiance-transfer-real-time-rendering-dynamic-low-frequency-lighting-environments/) | Static transfer can be reused as illumination changes. Solstice keeps explicit sample endpoints so the light direction is free to change and primary sun shadows stay sharp. |
 
+## Where the frame time goes
+
+Epic's [Lumen Performance Guide](https://dev.epicgames.com/documentation/unreal-engine/lumen-performance-guide-for-unreal-engine?lang=en-US) separates scene lighting, screen probe gather and smooth reflections. Scene lighting cost depends on the fraction of surface cache updated. The world-space radiance cache trades probe resolution and updates per frame against responsiveness. Screen probe spacing affects the sharpness of indirect shadows. These settings control different sources of error.
+
+Solstice exposes three comparable costs. In the [benchmark](validation.md#measure-performance), inspect `inject` and `bounce` for scene lighting, `buildLinks` or `collect` and `repair` for visibility, and `shade` for visible pixels and reflection rays. There is no screen probe gather. Increasing the display resolution leaves the number of diffuse rays unchanged. Raising the surface density changes the world-space sample spacing and can reduce the number of stored directions under the fixed memory cap.
+
 ## What is specific to this implementation
 
 The atlas stores a diffuse solution, while a separate array stores the geometry-dependent ray endpoints. A light edit samples the same connections with new radiance. Moving geometry can invalidate a subset of those connections. A conservative motion bound and a GPU work queue select the rays to repair. A fast animation still has fewer validated directions available in each frame.

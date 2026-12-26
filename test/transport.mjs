@@ -33,7 +33,7 @@ export async function validateTransport() {
           size = [2, 2, 2];
         c[axis] = sign * 1.05;
         size[axis] = 0.1;
-        b.box(c, size, make(sign), { faces: 1 << (2 * axis + (sign < 0 ? 1 : 0)) });
+        b.box(c, size, make(sign, axis), { faces: 1 << (2 * axis + (sign < 0 ? 1 : 0)) });
       }
     }
     return { objects: b.objects, bounds };
@@ -117,6 +117,48 @@ export async function validateTransport() {
   advance(32);
   stats.varied = maximum(await read(), target);
   check(stats.varied, 0, 0.004, 'varied wall equilibrium');
+
+  // A white ceiling emits onto a neutral receiver at -Z. A colored wall at
+  // +Z can tint that receiver only after an additional surface interaction.
+  const originalCamera = state.camera;
+  const meanRGB = (card) =>
+    [0, 1, 2].map((k) => card.reduce((sum, pixel) => sum + pixel[k], 0) / card.length);
+  r.resize(128, 128);
+  for (const tinted of [false, true]) {
+    const box = walls((sign, axis) => {
+      if (axis === 1 && sign > 0) return { albedo: [0, 0, 0], emission: [1, 1, 1] };
+      if (axis === 2 && sign > 0) return { albedo: tinted ? [0.8, 0.05, 0.05] : [0.8, 0.8, 0.8] };
+      if (axis === 2) return { albedo: [0.75, 0.75, 0.75] };
+      return { albedo: [0, 0, 0] };
+    });
+    r.setScene(box, profile);
+    state.camera = { ...originalCamera, radius: 0.5, target: [0, 0, -0.5] };
+    advance(1);
+    const initial = meanRGB((await read())[4]);
+    check(initial[0], initial[1], 0.00001, 'first bounce should be white');
+    while (!r.settled) r.draw(state, { computeOnly: true });
+    // Both camera positions are at the origin. First face the receiver,
+    // then turn 180 degrees to put the reflecting wall in the frame.
+    const steps = r.steps;
+    r.draw(state);
+    const outside = (await read())[4];
+    state.camera = { ...state.camera, yaw: 180, target: [0, 0, 0.5] };
+    r.draw(state);
+    const inside = (await read())[4];
+    check(r.steps, steps, 0, 'camera turn should not relight');
+    for (let j = 0; j < inside.length; j++)
+      for (let k = 0; k < 3; k++) check(inside[j][k], outside[j][k], 0, 'offscreen color bleed');
+    const mean = meanRGB(outside);
+    if (tinted) {
+      if (mean[0] - mean[1] < 0.01) throw Error('missing red bounce on white receiver');
+      check(mean[0], stats.neutral[0], 0.00001, 'red channel unchanged by green and blue absorption');
+      stats.tinted = mean;
+    } else {
+      check(mean[0], mean[1], 0.00001, 'neutral wall gives neutral bounce');
+      stats.neutral = mean;
+    }
+  }
+  state.camera = originalCamera;
 
   // Six black interior walls share atlas edges with a bright panel on
   // the outside of the sealed chamber. No light can reach the interior.

@@ -27,6 +27,17 @@ Six inward-facing surfaces have emission (0.5, 0.125, 0.5625) and reflectance (0
 
 Measured maximum absolute channel errors on SwiftShader were zero at updates 1, 2 and 4, and 0.000116 at update 16. The shipped temporal schedule with 32 batches had 0.005859 maximum absolute error relative to equilibrium at its stop point. Turning all emitters off cleared the cache in one update. A second enclosure uses alternating wall colors and per-wall emission (1 − ρ)H*, yielding the same prescribed equilibrium.
 
+### Off-camera color transfer
+
+A white ceiling illuminates a neutral wall at −Z. The opposite wall at +Z changes from neutral reflectance (0.8, 0.8, 0.8) to red (0.8, 0.05, 0.05). The other walls absorb light. The first gather on the receiver is neutral in both cases. A tint can arrive only through further bounces.
+
+| Opposite surface | Receiver red | Receiver green | Receiver blue |
+| --- | ---: | ---: | ---: |
+| Neutral | 0.239314 | 0.239314 | 0.239314 |
+| Red | 0.239314 | 0.204115 | 0.204115 |
+
+The camera starts at the origin facing the receiver, with the colored wall behind it. Turning 180° keeps every receiver texel and channel bit-identical and submits no additional light-transport updates. The numbers are measured before view-dependent effects.
+
 ### Atlas isolation
 
 Six black interior walls share texture boundaries with a panel of radiance 64 outside the closed room. The exact interior result is zero. Quantizing the ray endpoints used to push some bilinear samples across a card boundary. The maximum spurious value on SwiftShader was 0.039795. After reserving a margin for rounding, all 12 atlas densities from 8 through 30 in steps of two measured zero. This check isolates a texture addressing problem. Thin geometry or low-resolution shadows can still cause other kinds of light leaks.
