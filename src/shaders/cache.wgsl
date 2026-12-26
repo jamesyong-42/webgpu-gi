@@ -106,6 +106,15 @@ struct Jobs {
 @group(0) @binding(21) var<storage, read_write> jobs: Jobs;
 @group(0) @binding(22) var<storage, read_write> workgroups: atomic<u32>;
 
+// Separate queues share the same packing and indirect dispatch protocol.
+fn enqueue(i: u32, rows: u32) {
+  let offset = atomicAdd(&jobs.count, 1u);
+  jobs.ray[offset] = i;
+  if (offset % (64u * rows) == 0u) {
+    atomicAdd(&workgroups, 1u);
+  }
+}
+
 @compute @workgroup_size(64)
 fn collect(@builtin(global_invocation_id) gid: vec3u) {
   let stride = arrayLength(&jobs.ray);
@@ -117,11 +126,7 @@ fn collect(@builtin(global_invocation_id) gid: vec3u) {
   if ((link & MOVABLE) == 0u) {
     return;
   }
-  let offset = atomicAdd(&jobs.count, 1u);
-  jobs.ray[offset] = i;
-  if ((offset & 63u) == 0u) {
-    atomicAdd(&workgroups, 1u);
-  }
+  enqueue(i, 1u);
 }
 
 @compute @workgroup_size(64)

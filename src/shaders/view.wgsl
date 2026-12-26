@@ -207,15 +207,20 @@ fn contactVisibility(pixel: vec2f, delta: vec3f, n: vec3f, z: f32) -> f32 {
   return max(.24, 1. - .19 * blocked);
 }
 
-@fragment
-fn shade(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-  let pixel = vec2i(pos.xy);
-  let depth = textureLoad(depthMap, pixel, 0);
-  let ray = cameraDir(pos.xy);
-  if (depth == 0.) {
-    return vec4f(skyColor(normalize(ray)), 1);
-  }
-  let surface = textureLoad(normals, pixel, 0);
+// Reuse the exact material and lighting evaluation between the screen
+// shader and the queue of pixels requiring reflection rays.
+struct LocalLight {
+  color: vec3f,
+  p: vec3f,
+  normal: vec3f,
+  view: vec3f,
+  f0: vec3f,
+  rough: f32,
+  bias: f32,
+  mode: u32,
+}
+
+fn localLight(pos: vec4f, depth: f32, ray: vec3f, surface: vec4f) -> LocalLight {
   let id = u32(surface.w);
   let o = objects[id];
   var n = normalize(surface.xyz);
@@ -247,11 +252,43 @@ fn shade(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   if (sunCosine > 0. && rough > .13) {
     c += highlight(v, n, sunCosine, rough, f0);
   }
-  if (frame.post.z > .5 && rough < .45 && mode != 2u) {
-    let fresnel = f0 + (1. - f0) * pow(1. - clamp(dot(n, v), 0., 1.), 5.);
-    let strength = fresnel * (1. - .7 * rough);
-    let bounced = reflection(p + n * select(.003, .019, o.y.w > 0.), reflect(-v, n), mode);
-    c = c * (1. - strength) + bounced * strength;
+  return LocalLight(c, p, n, v, f0, rough, select(.003, .019, o.y.w > 0.), mode);
+}
+
+@fragment
+fn shade(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  let pixel = vec2i(pos.xy);
+  let depth = textureLoad(depthMap, pixel, 0);
+  let ray = cameraDir(pos.xy);
+  if (depth == 0.) {
+    return vec4f(skyColor(normalize(ray)), 1);
   }
-  return vec4f(c, 1);
+  let surface = textureLoad(normals, pixel, 0);
+  if (frame.post.z > .5 && frame.display.y != 2. && objects[u32(surface.w)].diffuse.w < .45) {
+    let stride = 65535u * 64u;
+    let rows = (arrayLength(&jobs.ray) + stride - 1u) / stride;
+    enqueue(u32(pixel.x) | (u32(pixel.y) << 16u), rows);
+    return vec4f(0, 0, 0, 1);
+  }
+  return vec4f(localLight(pos, depth, ray, surface).color, 1);
+}
+
+@group(0) @binding(25) var polishedOut: texture_storage_2d<rgba16float, write>;
+
+@compute @workgroup_size(64)
+fn polished(@builtin(global_invocation_id) gid: vec3u, @builtin(num_workgroups) groups: vec3u) {
+  let index = gid.x + gid.y * groups.x * 64u;
+  if (index >= atomicLoad(&jobs.count)) {
+    return;
+  }
+  let packed = jobs.ray[index];
+  let pixel = vec2i(i32(packed & 65535u), i32(packed >> 16u));
+  let pos = vec4f(vec2f(pixel) + .5, 0., 1.);
+  let surface = textureLoad(normals, pixel, 0);
+  let depth = textureLoad(depthMap, pixel, 0);
+  let s = localLight(pos, depth, cameraDir(pos.xy), surface);
+  let fresnel = s.f0 + (1. - s.f0) * pow(1. - clamp(dot(s.normal, s.view), 0., 1.), 5.);
+  let strength = fresnel * (1. - .7 * s.rough);
+  let bounced = reflection(s.p + s.normal * s.bias, reflect(-s.view, s.normal), s.mode);
+  textureStore(polishedOut, pixel, vec4f(s.color * (1. - strength) + bounced * strength, 1));
 }

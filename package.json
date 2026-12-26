@@ -12,6 +12,7 @@
     "test:report": "node test/report.mjs",
     "test:quality": "node test/quality.mjs",
     "benchmark": "node test/benchmark.mjs",
+    "benchmark:paired": "node test/paired.mjs",
     "capture": "node test/capture.mjs",
     "showcase": "node test/showcase.mjs"
   },

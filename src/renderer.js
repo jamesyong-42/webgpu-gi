@@ -54,7 +54,7 @@ async function compile(device, format) {
       depthStencil: z,
     });
   }
-  ['buildLinks', 'collect', 'repair', 'inject', 'bounce', 'filterCards'].forEach(compute);
+  ['buildLinks', 'collect', 'repair', 'inject', 'bounce', 'filterCards', 'polished'].forEach(compute);
   render('sun', 'shadowVS', null, hdr, depthState);
   render('mesh', 'cameraVS', 'geometryFS', hdr, { ...depthState, depthCompare: 'greater' });
   render('shade', 'fullscreen', 'shade');
@@ -71,7 +71,7 @@ class PassTimer {
   constructor(device, callback) {
     this.device = device;
     this.callback = callback;
-    this.querySet = device.createQuerySet({ type: 'timestamp', count: 24 });
+    this.querySet = device.createQuerySet({ type: 'timestamp', count: 32 });
     this.resolve = device.createBuffer({
       size: 256,
       usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC,
@@ -274,7 +274,7 @@ export class Renderer {
       22: this.dispatch,
     });
     this.repairGroup = this.group('repair', { ...paths, 21: this.jobs });
-    this.shadeBindings = { ...geo, ...sun, 8: this.linear, 10: smooth };
+    this.shadeBindings = { ...common, ...sun, 8: this.linear, 10: smooth };
     this.pairs = [0, 1].map((i) => ({
       inject: this.group('inject', { ...tiles, ...sun, 10: indirect[i], 13: radiance[i], 14: direct }),
       bounce: this.group('bounce', {
@@ -301,6 +301,9 @@ export class Renderer {
   }
   resize(width, height) {
     if (this.canvas.width === width && this.canvas.height === height && this.screen.length) return;
+    const queueBytes = 4 + 4 * width * height;
+    if (queueBytes > this.device.limits.maxStorageBufferBindingSize)
+      throw Error('Reflection queue exceeds the storage limit. Reduce the render resolution.');
     clearResources(this.screen);
     this.canvas.width = width;
     this.canvas.height = height;
@@ -311,7 +314,20 @@ export class Renderer {
     };
     const size = [width, height];
     const small = size.map((x) => Math.ceil(x / 4));
-    this.image = make(size, hdr);
+    this.image = make(size, hdr, GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.STORAGE_BINDING);
+    this.screenJobs = this.device.createBuffer({
+      size: queueBytes,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+    });
+    // The gallery fits in one row of 64-wide workgroups. Larger benchmark
+    // canvases can need more than WebGPU's 65,535 groups along one axis.
+    const rows = Math.ceil((width * height) / (64 * 65535));
+    this.screenDispatch = buffer(
+      this.device,
+      new Uint32Array([0, rows, 1]),
+      GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT
+    );
+    this.screen.push(this.screenJobs, this.screenDispatch);
     this.normals = make(size, hdr);
     this.depths = [make(size, depth), make(size, depth)];
     this.rasterIndex = 0;
@@ -333,7 +349,21 @@ export class Renderer {
     this.views = this.depths.map((depth, i) => ({
       ...bloom,
       depth,
-      shade: this.group('shade', { ...this.shadeBindings, 18: depth, 20: this.normals }),
+      shade: this.group('shade', {
+        ...this.shadeBindings,
+        18: depth,
+        20: this.normals,
+        21: this.screenJobs,
+        22: this.screenDispatch,
+      }),
+      polished: this.group('polished', {
+        ...this.shadeBindings,
+        2: this.treeBuffer,
+        18: depth,
+        20: this.normals,
+        21: this.screenJobs,
+        25: image,
+      }),
       present: this.group('present', {
         0: uniform,
         1: this.objectBuffer,
@@ -540,6 +570,7 @@ export class Renderer {
       pass.setPipeline(this.pipelines[name]);
       pass.setBindGroup(0, group);
       if (name === 'repair') pass.dispatchWorkgroupsIndirect(this.dispatch, 0);
+      else if (name === 'polished') pass.dispatchWorkgroupsIndirect(this.screenDispatch, 0);
       else pass.dispatchWorkgroups(Math.ceil(invocations / 64));
       pass.end();
     };
@@ -597,7 +628,15 @@ export class Renderer {
         screen.draw(3);
         screen.end();
       };
+      // Shading appends only visible reflective pixels. The indirect
+      // dispatch avoids a second geometry pass and never reads back to JS.
+      const reflect = state.reflections && state.mode !== 2;
+      if (reflect) {
+        encoder.clearBuffer(this.screenJobs, 0, 4);
+        encoder.clearBuffer(this.screenDispatch, 0, 4);
+      }
       fullscreen('shade', this.image.view);
+      if (reflect) compute('polished', view.polished);
       if (state.glow > 0) {
         fullscreen('bright', this.glow[0].view);
         fullscreen('blurX', this.glow[1].view);

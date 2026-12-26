@@ -17,6 +17,7 @@ const entries = [
   'geometryFS',
   'fullscreen',
   'shade',
+  'polished',
   'bright',
   'blurX',
   'blurY',
