@@ -73,6 +73,27 @@ The [CPU comparison](validation.md#reflections) separates the benefit of integra
 
 [Split Radiance Cascades, Freeman, Sannikov and Pitt-Francis, 2026 preprint](https://arxiv.org/abs/2607.20384) uses sparse world-space probes and hit distance to assign contributions to intervals. [Bálint et al., Forget Superresolution, Sample Adaptively, SIGGRAPH 2026](https://balint.io/fssa/) train an adaptive sampling and reconstruction pipeline. These are interesting options for open worlds or sparse screen tracing. Here the geometry fits in surface charts, each diffuse query is inspectable, and the demo can run offline without learned weights.
 
+### How much does the repair order matter?
+
+[Schied, Peters and Dachsbacher, HPG 2018](https://momentsingraphics.de/HPG2018.html) sample temporal changes in shading to adapt how much history the renderer keeps. [Junkins et al., HPG 2026](https://research.nvidia.com/labs/rtr/publication/junkins2026compatibility/) measure temporal covariance alongside image error. These papers point to a problem with repeated samples. A lighting estimate can change very little from frame to frame simply because the renderer kept using the same rays.
+
+In a 96-ray cache, Solstice groups four-ray batches into four pools of six batches each. During motion a receiver can average stable paths within a pool. Processing batches in memory order reuses almost the same average for six frames. [Interleaving the pools](../src/motion.js) changes the average on the next frame and needs no additional traces. This makes the [temporal noise estimate](renderer.md#reconstructing-the-surface-field) more useful for identifying edges.
+
+The following experiment varies the order and the reconstruction independently. Each cell is the filtered RGB error in percent on the **last moving frame** of the [reduced-density motion test](validation.md#accuracy-during-edits). The camera and display pipeline are excluded.
+
+| Pool order | Reconstruction during motion | The Atrium | Color Study | After Hours |
+| --- | --- | ---: | ---: | ---: |
+| Sequential | Fixed | 10.99 | 7.33 | 18.91 |
+| Sequential | Temporal noise estimate | 15.27 | 10.05 | 14.32 |
+| Interleaved | Fixed | 8.72 | 6.09 | 18.15 |
+| Interleaved | Temporal noise estimate | **6.88** | **4.57** | **7.30** |
+
+The adaptive filter alone made two of the three scenes worse. After interleaving, it improved all three. The sequential control visits batches 0 through 23 in order. The fixed control omits the history variance update in [bounce](../src/shaders/cache.wgsl) and keeps the ordinary spatial kernel during motion. Both controls retain the same stationary solver, barrier tests and ray counts.
+
+Continuing to use the pools after the last pose also matters. Switching back to consecutive samples immediately gave errors of 13.23%, 8.79% and 13.16% seven frames later. Keeping the pools until the last repair reduced those errors to 6.15%, 3.68% and 5.94%, respectively. The final two full sweeps use all the directions in either case.
+
+One way to make a cache look steady is to leave it unchanged. That would miss real changes in indirect light. The [continuous edit test](validation.md#continuous-edits) solves a separate reference for every step of a move. It measures both the lighting error and the error in the change from one step to the next. Subtracting the change in the reference keeps a correctly moving shadow from counting as noise.
+
 ### When a wall comes into view
 
 What happens to a patch of wall while the camera cannot see it? [Hong et al., SIGGRAPH 2026](https://research.nvidia.com/labs/rtr/publication/hong2026multilayer/) store path samples at multiple depths. Depth ranges and a set of active domains let the renderer retain useful samples behind an occluder. Solstice already keeps the diffuse lighting of that wall in its surface atlas. The camera needs only the correct surface coordinates to retrieve it. A view-dependent highlight can still change. The [display pass](../src/shaders/post.wgsl) checks each history tap against the projected surface plane, rejects stale color and shortens history on reflective objects. The [moving camera test](validation.md#camera-motion-and-disocclusion) counts trails in newly revealed pixels.

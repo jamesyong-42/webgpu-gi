@@ -66,6 +66,8 @@ This assumes one rigid assembly, known motion bounds and stable material and car
 
 ### Reducing flicker during motion
 
+The repair order matters even when two orders trace exactly the same rays. Suppose 24 batches hold 96 endpoints per texel. If each batch draws from a shared pool of six, visiting them in sequence reuses nearly the same stable estimate six frames in a row. [The scheduler](../src/motion.js) visits batches 0, 6, 12, 18, then 1, 7, 13, 19, and so on. It continues this order when the object stops until all damaged links are repaired. A short last pool contributes only its actual batches. The first build always runs sequentially so a partially initialized cache never exposes unwritten links.
+
 Once the buffer has been initialized, each new pose can use the freshly repaired batch and **any unmarked ray**. To bound bandwidth, split the buffer into fixed groups of up to six batches. Compute the mean radiance of all unmarked links for a texel in the current group. Replace each unmarked slot in the current batch with this mean. A marked slot uses only its freshly repaired value. Even the stable links look up current radiance, so they respond to moving shadows.
 
 If a batch contains m marked slots, add those m values to (4 − m) times the stable mean. Divide by four in the cosine-only estimator, or three with the panel proposal and balance weights. With no stable links the second term vanishes. For a fixed scene, summing over a group gives the stable mean exactly as many slots as there are stable links in that group, preserving the cycle average. The [motion test](validation.md#temporal-variation) measures both temporal variation and agreement with the original cycle.
@@ -86,6 +88,8 @@ Hnew(x)      = (1 − α) Hold(x) + α estimate(x)
 
 Injection updates the source atlas and seeds the outgoing atlas before the first gather. A gather reads the previous outgoing map, then writes indirect and outgoing values into a separate pair of RGBA16F textures. The progressive solver rotates through up to four batches, or 16 links per texel per update. Once all paths are valid, the final two Jacobi replacements use every stored direction. This removes the dependence of the final light field on the last small group of samples. Temporal mixing damps noise while additional iterations propagate higher-order bounces. A lighting cut drops the previous indirect term. Motion advances the ray sequence even when geometry invalidates links every frame.
 
+During a small change to the strength of the emissive panels, a static scene with no sun can exploit linearity. When those panels are the only light, multiplying emission by a constant multiplies all bounces by the same constant. The corridor also has a faint sky. The renderer predicts a gain g by dividing the new emission plus sky strength by the old sum and clamping to [0.8, 1.25]. This is a starting estimate. The next transport steps still evaluate sky and emitted radiance separately. A change to or from zero clears history immediately.
+
 The analytic sun is sampled explicitly using a shadow map. Sky misses and hits on emissive panels enter the diffuse gather once. In the UI, **Direct** includes the sun, visible emitters, highlights and direct reflections. **Indirect** isolates diffuse illumination from this gather. Sky backgrounds remain visible. Because of these conventions, the nonlinear tone curve and bloom, adding two displayed screenshots does not reconstruct the full image.
 
 ### Reconstructing the surface field
@@ -98,7 +102,16 @@ Near a cut, the filter explicitly normalizes the connected taps. Once all direct
 V = m (N − m) / N² · ‖A − B‖²
 ```
 
-For equal halves, this is one quarter of their squared difference. The halves of a progressive sequence can be correlated. V guides filtering and is only an approximation to the variance of the full estimate. It travels in the unfiltered atlas alpha channel. Negative alpha disables the adaptive pass during motion and early accumulation.
+For equal halves, this is one quarter of their squared difference. The halves of a progressive sequence can be correlated. V guides filtering and is only an approximation to the variance of the full estimate. It travels in the unfiltered atlas alpha channel. Negative alpha disables adaptation until a complete sweep supplies the first estimate.
+
+When the next edit preserves history, let α be the fraction of fresh light, g the prior gain (usually one) and Δ the change from the predicted light after mixing. The progressive update uses
+
+```text
+Δ    = Hnew − g Hold
+Vnew = (1 − α) g² Vold + ½ ‖Δ‖²
+```
+
+For stationary, independent estimates of variance σ² with g = 1, exponential averaging has variance α σ² / (2 − α). At equilibrium the expected squared change is twice α times this variance. The update above has that fixed point. In motion, changes in the true signal and reuse of correlated rays also affect Δ. The estimate controls only reconstruction. During edits the shader keeps the fast kernel when the squared RGB difference between the center and its smoothed value is at most 0.55 times the local variance estimate.
 
 The filter estimates local noise from the connected binomial neighborhood. A second 3 × 3 pass within the same shader attenuates taps whose squared RGB difference is large relative to this noise. The output alpha channel now carries the low ten bits of the geometric mask. During display, a nonzero interpolated alpha invokes a four-texel lookup that chooses the appropriate side of the cut. Contact visibility from nearby screen depths further attenuates only the displayed diffuse light.
 
@@ -130,6 +143,8 @@ During small camera moves in a settled scene, reproject each visible world posit
 
 The link buffer is capped at the smaller of 96 MiB and the device storage binding limit. A dense scene can use fewer links than the profile maximum. The in-app counter reports the effective number. Performance mode skips volumetric scattering and uses sharp reflections throughout. Software adapters in the viewer get a smaller Performance profile to keep the controls usable.
 
-The first solve takes max(16, pending batches) + 2 transport updates. The first of the two complete sweeps restarts the eight-sample view history. With B batches and a still camera that is max(16, B) + 8 submitted frames from cold start. A pure camera change after convergence needs eight view samples. The controller sleeps once the image settles until an input, animation or resize invalidates it.
+The first solve takes max(16, pending batches) + 2 transport updates. After a small change with an initialized cache, the minimum number of progressive updates drops from 16 to four. Geometry must still complete every pending repair. While recovery is in progress the first three frames after a movement use 10%, 15% and 20% fresh light. Subsequent progressive frames use 20%. The last two updates replace the estimate with full sweeps.
+
+The first complete sweep restarts the eight-sample view history. With B batches and a still camera that is max(16, B) + 8 submitted frames from cold start. A pure camera change after convergence needs eight view samples. The controller sleeps once the image settles until an input, animation or resize invalidates it. The [edit measurements](validation.md#accuracy-during-edits) count transport updates separately from display samples.
 
 The memory estimate in Renderer settings sums buffer sizes and the logical byte counts of single-mip textures. A queued coordinate costs four bytes per possible display pixel. The optional glossy scratch texture adds eight bytes per pixel, and the barrier mask costs four bytes per atlas location. The estimate excludes allocator padding, compiled pipelines, query storage, browser presentation surfaces and temporary exports. The benchmark JSON separates scene, screen and shared storage.
