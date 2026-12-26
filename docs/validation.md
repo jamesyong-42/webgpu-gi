@@ -117,3 +117,9 @@ See [the complete benchmark output](swiftshader.json) for the per-pass distribut
 ## Regenerate the gallery
 
 `npm run capture` settles each lighting cache, renders each mode and writes the nine JPEGs in `assets/`. The capture script uses the native canvas with the Balanced profile, 1440 × 810 and ten display samples by default. Set `SCENE=atrium` to capture a single scene. A software run can take several minutes.
+
+## Record a walkthrough
+
+With FFmpeg and its libx264 encoder installed, run `npm run showcase`. The [capture script](../test/showcase.mjs) renders 96 distinct frames per scene at 1280 × 720 and writes `test/output/showcase.mp4`. Each camera position, light setting, sphere pose and comparison split is evaluated by the gallery renderer. The capture uses the Performance atlas, 2048² shadows and light shafts. The 24 fps playback rate is set during encoding. Measure rendering speed with the benchmark above.
+
+For a quick preview of the shots, use `DRAFT=1 npm run showcase`. This writes nine frames and `test/output/draft.mp4` at 640 × 360. Set `HARDWARE=1` to use the browser's default adapter for either recording.

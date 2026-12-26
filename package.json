@@ -11,7 +11,8 @@
     "test:offline": "npm run build && node test/offline.mjs",
     "test:report": "node test/report.mjs",
     "benchmark": "node test/benchmark.mjs",
-    "capture": "node test/capture.mjs"
+    "capture": "node test/capture.mjs",
+    "showcase": "node test/showcase.mjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

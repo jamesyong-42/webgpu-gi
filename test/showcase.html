@@ -1,0 +1,127 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Solstice</title>
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    overflow: hidden;
+    color: white;
+    background: #000;
+    font-family: Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  #overlay {
+    position: absolute;
+    width: 1280px;
+    height: 720px;
+    top: 0;
+    left: 0;
+    transform-origin: top left;
+    background: linear-gradient(
+      180deg,
+      rgba(0, 0, 0, 0.55),
+      transparent 22%,
+      transparent 75%,
+      rgba(0, 0, 0, 0.56)
+    );
+  }
+  #brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    position: absolute;
+    top: 32px;
+    left: 40px;
+    font-weight: bold;
+    font-size: 26px;
+    letter-spacing: -1.1px;
+    text-shadow: 0px 1px 5px #0003;
+  }
+  #brand span {
+    font-size: 15px;
+    font-weight: normal;
+    letter-spacing: 0;
+    border-left: 1px solid #ffffff86;
+    padding-left: 16px;
+    margin-left: 6px;
+    opacity: 0.88;
+  }
+  #legend {
+    position: absolute;
+    left: 42px;
+    right: 42px;
+    bottom: 36px;
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    text-shadow: 0 1px 8px #0006;
+  }
+  #num {
+    font-family: monospace;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 1.2px;
+  }
+  #legend b {
+    height: 2px;
+    width: 36px;
+    background: #ffa465;
+  }
+  #place {
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.45px;
+  }
+  #caption {
+    margin-left: auto;
+    font-size: 18px;
+  }
+  #value {
+    font: 500 18px monospace;
+    width: 66px;
+    text-align: right;
+    letter-spacing: 0.2px;
+  }
+  #split {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: linear-gradient(transparent 6%, white 19%, white 82%, transparent 95%);
+  }
+  #split span {
+    white-space: nowrap;
+    position: absolute;
+    top: 555px;
+    background: #111214d9;
+    color: white;
+    border: 1px solid #fff4;
+    padding: 10px 16px;
+    font-size: 16px;
+    line-height: 18px;
+    border-radius: 7px;
+  }
+  #split span:first-child {
+    right: 16px;
+  }
+  #split span:last-child {
+    left: 16px;
+  }
+</style>
+<canvas></canvas>
+<div id="overlay">
+  <div id="split"><span>Direct</span><span>Full GI</span></div>
+  <div id="brand">
+    <img width="31" height="31" src="/assets/solstice.svg" />Solstice<span>WebGPU GI</span>
+  </div>
+  <div id="legend">
+    <div id="num"></div>
+    <b></b>
+    <div id="place"></div>
+    <div id="caption"></div>
+    <div id="value"></div>
+  </div>
+</div>
