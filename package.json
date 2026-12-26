@@ -9,6 +9,7 @@
     "test:gpu": "node test/gpu.mjs",
     "test:stills": "node test/stills.mjs",
     "test:offline": "npm run build && node test/offline.mjs",
+    "test:report": "node test/report.mjs",
     "benchmark": "node test/benchmark.mjs",
     "capture": "node test/capture.mjs"
   },

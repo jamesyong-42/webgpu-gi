@@ -37,9 +37,13 @@ export async function saveFrame(renderer, name) {
   surface.height = height;
   surface.getContext('2d').putImageData(img, 0, 0);
   const blob = await new Promise((resolve) => surface.toBlob(resolve));
+  download(blob, name + '.png');
+}
+
+export function download(blob, name) {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = name + '.png';
+  link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10000);
 }

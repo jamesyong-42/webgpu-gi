@@ -39,6 +39,8 @@ Run `npm ci` and `npm run build` to generate **`dist/solstice.html`**. Copy that
 
 Drag to orbit and scroll or pinch to zoom. Double-click to restore the current camera. The arrows next to the camera icon switch viewpoints. Renderer settings include quality, object pose, reflections, bloom, timing information and lossless PNG export.
 
+To measure your device, open **Renderer settings → Benchmark**. The gallery times a camera orbit, a lighting change and a moving sculpture. It repeats the motion with full retracing as a control. **Save JSON** downloads the timings locally. Press Escape to stop a run and return to your view.
+
 | Shortcut | Action |
 | --- | --- |
 | 1 · 2 · 3 · 4 | Full GI · direct · indirect · compare |
@@ -73,6 +75,7 @@ npm test
 npm run test:gpu
 npm run test:stills
 npm run test:offline
+npm run test:report
 ```
 
 The browser tests use a native WebGPU canvas with SwiftShader and inspect linear irradiance before tone mapping. Run `npm run benchmark` for a small software benchmark. On a machine with a hardware adapter, use `HARDWARE=1 npm run benchmark` to request a hardware measurement. See [the benchmark guide](docs/validation.md) for details.

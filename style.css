@@ -528,6 +528,65 @@ dd {
 .outline:hover {
   background: #ffffff0f;
 }
+.actions {
+  display: flex;
+  gap: 8px;
+}
+.actions button {
+  padding-inline: 5px;
+  min-width: 0;
+  font-size: 13px;
+}
+#report {
+  position: fixed;
+  margin: auto;
+  inset: 0;
+  width: min(354px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  padding: 21px;
+  color: inherit;
+  font-size: 13px;
+}
+#report::backdrop {
+  background: #07080945;
+}
+#report p {
+  color: #bbbcbf;
+  line-height: 1.5;
+  margin: 10px 0 16px;
+}
+#test-count,
+#report td {
+  font:
+    12px ui-monospace,
+    monospace;
+}
+#report progress {
+  width: 100%;
+  height: 8px;
+  margin: 0 0 18px;
+  accent-color: var(--accent);
+}
+#report table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+}
+#report th,
+#report td {
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  font-weight: normal;
+}
+#report thead {
+  color: var(--muted);
+}
+#report th:first-child {
+  text-align: left;
+}
+#report tbody tr:nth-child(3) {
+  color: #ffab77;
+}
 @media (max-width: 980px) {
   h1 span,
   #thumbnail,

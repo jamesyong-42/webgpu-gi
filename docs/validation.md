@@ -11,6 +11,7 @@ npm test
 npm run test:gpu
 npm run test:stills
 npm run test:offline
+npm run test:report
 ```
 
 The CPU tests cover geometry, transforms, atlas packing and dispatch coverage, BVH traversal indices and refits, and camera constraints. The browser tests start a temporary loopback server, compile the production WGSL in Playwright's Chromium headless shell, render to a native WebGPU canvas, read linear atlas values and inspect presented pixels. SwiftShader is the default adapter. The stills test explicitly disables WebGPU and checks all nine images at desktop and mobile viewport sizes.
@@ -88,6 +89,10 @@ The viewer also blends history and filters spatially. These numbers isolate samp
 The single-sample sequence identifies newly exposed pixels where the green channel dropped from above 190 to below 5. Across 1,964 such pixels, the largest green value after reprojection was zero. A separate check requires history rejection after camera cuts, mode and exposure changes, a light cut and resizing.
 
 ## Measure performance
+
+In the gallery, choose a scene and quality, then open **Renderer settings → Benchmark**. The same command works in the standalone file. The run starts from the default camera and lighting for the active scene at the current canvas resolution. The viewer collects 60 measured frames per phase on hardware or eight when it detects a software adapter. Choose **Save JSON** to keep the report, including pass timings when available. The browser sends no data to a server. Press Escape or switch tabs to stop the run. The viewer restores the previous camera, lighting and split afterward.
+
+The [command-line runner](../test/benchmark.mjs) uses the same [measurement code](../src/benchmark.js) with explicit dimensions and the standard quality profiles. For comparisons, match the reported resolution, active texels, shadow size and link budget. The viewer uses a lighter Performance profile on software adapters.
 
 ```sh
 npm run benchmark

@@ -4,6 +4,8 @@ import { bindCamera, constrain, interpolate } from './src/camera.js';
 import { clamp } from './src/math.js';
 import { saveFrame } from './src/save.js';
 import { resource } from './src/resources.js';
+import { softwareAdapter } from './src/benchmark.js';
+import { showBenchmark } from './src/report.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = document.querySelector('canvas');
@@ -22,6 +24,7 @@ let moving = false,
   motionDirection = 1;
 let renderer,
   profile,
+  measuring,
   fallback = false,
   software = false,
   loading = true;
@@ -77,6 +80,7 @@ function preview() {
 }
 function showStills(error) {
   if (fallback) return;
+  measuring?.abort();
   console.warn(error.message || error);
   fallback = true;
   loading = false;
@@ -215,6 +219,26 @@ $('download').onclick = async () => {
     notify('Frame export failed. ' + error.message);
   }
 };
+$('measure').onclick = async () => {
+  if (measuring || loading || fallback || !renderer?.drawCount) return;
+  measuring = new AbortController();
+  revision++;
+  hideHelp();
+  showMenu(null);
+  $('comparison').hidden = true;
+  status('Testing');
+  try {
+    await showBenchmark(renderer, scene, profile, $('quality').value, measuring);
+  } finally {
+    measuring = null;
+    $('comparison').hidden = state.mode !== 3;
+    lastTick = rateCount = 0;
+    if (!fallback) {
+      status('Live', true);
+      invalidate();
+    }
+  }
+};
 
 function chooseCamera(i, animate = true) {
   if (fallback) return;
@@ -271,6 +295,7 @@ function chooseScene(next) {
   for (const b of $('scenes').children) b.setAttribute('aria-pressed', b.dataset.id === scene.id);
   if (changed && !fallback) {
     loading = true;
+    $('measure').disabled = $('download').disabled = true;
     canvas.classList.remove('ready');
     $('still').hidden = false;
     notify('Building surface cache…');
@@ -307,7 +332,7 @@ $('quality').onchange = selectProfile;
 function invalidate() {
   dirty = true;
   revision++;
-  if (!renderer || rendering || scheduled || document.hidden || fallback) return;
+  if (!renderer || rendering || scheduled || document.hidden || fallback || measuring) return;
   scheduled = true;
   requestAnimationFrame((t) => draw(t).catch(showStills));
 }
@@ -339,7 +364,7 @@ function tick(now) {
 }
 async function draw(now) {
   scheduled = false;
-  if (document.hidden || fallback) return;
+  if (document.hidden || fallback || measuring) return;
   rendering = true;
   tick(now);
   dirty = false;
@@ -368,6 +393,7 @@ async function draw(now) {
     if (request === revision && !fallback) {
       if (loading) {
         loading = false;
+        $('measure').disabled = $('download').disabled = false;
         canvas.classList.add('ready');
         notify('');
         setTimeout(() => {
@@ -407,7 +433,10 @@ async function draw(now) {
 }
 
 new ResizeObserver(invalidate).observe(stage);
-document.addEventListener('visibilitychange', invalidate);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) measuring?.abort();
+  invalidate();
+});
 async function fullscreen() {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
@@ -426,6 +455,7 @@ document.addEventListener('fullscreenchange', () => {
   $('fullscreen').setAttribute('aria-label', full ? 'Exit fullscreen' : 'Enter fullscreen');
 });
 document.addEventListener('keydown', (e) => {
+  if ($('report').open) return;
   if (e.key === 'Escape') showMenu(null);
   if (e.ctrlKey || e.altKey || e.metaKey || e.target.matches('input,select')) return;
   if (['1', '2', '3', '4'].includes(e.key)) selectMode([1, 0, 2, 3][+e.key - 1]);
@@ -453,9 +483,7 @@ async function start() {
     },
   });
   const info = renderer.adapterInfo;
-  software =
-    !!info?.isFallbackAdapter ||
-    /swiftshader|llvmpipe/i.test([info?.description, info?.architecture].join(' '));
+  software = softwareAdapter(info);
   $('adapter').textContent = software ? 'Software' : info?.vendor || 'WebGPU';
   const quality = query.get('quality');
   $('quality').value = Object.hasOwn(profiles, quality)

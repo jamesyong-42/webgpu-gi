@@ -113,6 +113,7 @@ class PassTimer {
         labels.forEach((name, i) => (times[name] = Number(values[i * 2 + 1] - values[i * 2]) / 1e6));
         this.result.unmap();
         this.callback(times);
+        return times;
       })
       .catch(() => {})
       .finally(() => {
