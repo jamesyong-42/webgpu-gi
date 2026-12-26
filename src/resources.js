@@ -3,3 +3,16 @@
 export function resource(path) {
   return import.meta.solsticeAssets?.[path] ?? new URL('../' + path, import.meta.url).href;
 }
+
+async function fetchText(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw Error('Could not load shader ' + response.status);
+  return response.text();
+}
+
+// Both the native WebGPU pipelines and the compiler tests see one module.
+export async function shaderSource(load = fetchText) {
+  const names = ['common', 'bvh', 'cache', 'view', 'post'];
+  const parts = await Promise.all(names.map((name) => load(resource('src/shaders/' + name + '.wgsl'))));
+  return parts.join('\n');
+}

@@ -20,6 +20,8 @@ The [standalone test](../test/offline.mjs) moves the single-file build to an emp
 
 The [camera sweep](../test/camera.test.js) covers 63,612 combinations of requested yaw, pitch and zoom across nine camera targets. It checks the constrained eye against static object bounds and five poses of each moving assembly, with a 0.05-unit margin. The nine preset views must be unchanged by the constraints.
 
+The [shader tests](../test/shaders.test.js) pass the same concatenated WGSL module to Naga. They check that all 15 entry points translate to HLSL and Metal Shading Language and that SPIR-V generation succeeds. This tests a second shader compiler alongside Chromium. Running the generated code on each target device remains a separate step.
+
 ## Analytic references
 
 [transport.mjs](../test/transport.mjs) reads RGBA16F **before** display filtering, exposure, bloom and tone mapping. All values below are linear irradiance divided by π. The first checks use replacement sweeps to isolate the transport operator. A separate check uses the shipped temporal mixing policy and stopping rule.

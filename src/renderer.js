@@ -1,7 +1,7 @@
 import { clamp, cross, dot, mul, orbit, rad, sub, unit, up } from './math.js';
 import { motionAt, refit, sweptBounds } from './motion.js';
 import { buildAtlas, buildBvh, buildMesh, packObjects } from './geometry.js';
-import { resource } from './resources.js';
+import { shaderSource } from './resources.js';
 
 export const profiles = {
   eco: { density: 5, batches: 12, shadow: 1024, pixels: 760_000, haze: false },
@@ -32,15 +32,7 @@ const jitter = [
 ];
 
 async function compile(device, format) {
-  const names = ['common', 'bvh', 'cache', 'view', 'post'];
-  const parts = await Promise.all(
-    names.map(async (name) => {
-      const r = await fetch(resource('src/shaders/' + name + '.wgsl'));
-      if (!r.ok) throw Error('Could not load ' + name + '.wgsl');
-      return r.text();
-    })
-  );
-  const module = device.createShaderModule({ label: 'Solstice', code: parts.join('\n') });
+  const module = device.createShaderModule({ label: 'Solstice', code: await shaderSource() });
   const report = await module.getCompilationInfo();
   const errors = report.messages.filter((m) => m.type === 'error');
   if (errors.length) throw Error(errors.map((m) => m.lineNum + ' ' + m.message).join('\n'));
