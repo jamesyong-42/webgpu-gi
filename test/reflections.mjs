@@ -133,8 +133,12 @@ export async function validateReflections() {
     r.setScene(testScene, profile);
     r.draw(state);
     const sharp = rms((await readFrame(r)).data);
+    const image = r.image;
+    const bytes = r.memoryBytes.screen;
     r.setScene(testScene, { ...profile, glossy: true });
     if (!r.hasGloss || !r.glossImage) throw Error('Missing rough reflection target');
+    if (r.image !== image || r.memoryBytes.screen !== bytes + 8 * width * rows)
+      throw Error('Unexpected new targets for rough reflections');
     r.draw(state);
     const first = rms((await readFrame(r)).data);
     for (let i = 1; i < 8; i++) r.draw(state);
@@ -147,7 +151,8 @@ export async function validateReflections() {
     const off = (await readFrame(r)).data;
     for (let i = 0; i < off.length; i += 4) if (off[i] > 2) throw Error('Retained glossy history');
     r.setScene(scene, { ...profile, glossy: true });
-    if (r.hasGloss || r.glossImage) throw Error('Unused glossy target');
+    if (r.hasGloss || r.glossImage || r.image !== image || r.memoryBytes.screen !== bytes)
+      throw Error('Unused glossy target');
     r.draw(state);
     return stats;
   } finally {

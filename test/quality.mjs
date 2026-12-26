@@ -184,7 +184,11 @@ async function setup({ shader, density, shadow, samples, rounds }) {
       if (r.age === 1) first = await read(r.indirect[r.index].texture);
       await d.queue.onSubmittedWorkDone();
     }
-    return { first, settled: await read(r.indirect[r.index].texture) };
+    return {
+      first,
+      settled: await read(r.indirect[r.index].texture),
+      displayed: await read(r.shadeBindings[10].texture),
+    };
   };
   globalThis.finishTests = () => r.destroy();
 }
@@ -256,6 +260,9 @@ await inBrowser(
             filtered: metrics(filter(a[stage], ref.layout), filter(ref[stage], ref.layout)),
           };
         }
+        // Also measure the renderer's actual display filter, including any
+        // smoothing bias, against the unsmoothed high-sample light field.
+        phases.displayed = metrics(a.displayed, ref.settled);
         stats[batches * 4] = phases;
         console.error(new Date().toISOString(), id, batches * 4, phases.settled.filtered);
       }

@@ -354,19 +354,10 @@ export class Renderer {
         28: barriers,
       }),
     }));
-    if (this.screen.length) {
-      if (Boolean(this.glossImage) !== this.hasGloss) this.resize(this.canvas.width, this.canvas.height);
-      else this.bindScreen();
-    }
+    if (this.screen.length) this.bindScreen();
   }
   resize(width, height) {
-    if (
-      this.canvas.width === width &&
-      this.canvas.height === height &&
-      this.screen.length &&
-      Boolean(this.glossImage) === this.hasGloss
-    )
-      return;
+    if (this.canvas.width === width && this.canvas.height === height && this.screen.length) return;
     const queueBytes = 4 + 4 * width * height;
     if (queueBytes > this.device.limits.maxStorageBufferBindingSize)
       throw Error('Reflection queue exceeds the storage limit. Reduce the render resolution.');
@@ -381,7 +372,6 @@ export class Renderer {
     const size = [width, height];
     const small = size.map((x) => Math.ceil(x / 4));
     this.image = make(size, hdr, GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.STORAGE_BINDING);
-    this.glossImage = this.hasGloss ? make(size, hdr, GPUTextureUsage.STORAGE_BINDING) : null;
     this.screenJobs = this.device.createBuffer({
       size: queueBytes,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
@@ -406,6 +396,21 @@ export class Renderer {
   }
   bindScreen() {
     const { linear, uniform, image, glow, history, shadow, comparison } = this;
+    // Scene switches can change the reflection path without changing the
+    // viewport. Keep the primary attachments and queue in that case.
+    const { width, height } = this.canvas;
+    const scratch = this.glossImage?.texture;
+    if (scratch && (!this.hasGloss || scratch.width !== width || scratch.height !== height)) {
+      scratch.destroy();
+      this.glossImage = null;
+    }
+    if (this.hasGloss && !this.glossImage)
+      this.glossImage = texture(
+        this.device,
+        [width, height],
+        hdr,
+        GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING
+      );
     const bloom = {
       bright: this.group('bright', { 0: uniform, 8: linear, 16: image }),
       blurX: this.group('blurX', { 8: linear, 19: glow[0] }),
@@ -462,8 +467,24 @@ export class Renderer {
         }),
       };
     });
+    // Account for logical buffer and single-mip texture sizes. Driver
+    // padding, compiled pipelines and browser presentation buffers vary.
+    const bytes = (list) =>
+      list.reduce(
+        (total, r) =>
+          total + (r instanceof GPUBuffer ? r.size : r.width * r.height * (r.format === hdr ? 8 : 4)),
+        0
+      );
+    const scene = bytes(this.world);
+    const screen = bytes(this.screen) + (this.glossImage ? 8 * width * height : 0);
+    const shared =
+      this.uniform.size +
+      this.rotations.size +
+      (this.timer ? this.timer.resolve.size + this.timer.result.size : 0);
+    this.memoryBytes = { scene, screen, shared, total: scene + screen + shared };
   }
   destroy() {
+    this.glossImage?.texture.destroy();
     clearResources(this.screen);
     clearResources(this.world);
     this.timer?.destroy();

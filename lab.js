@@ -408,6 +408,7 @@ async function draw(now) {
       canvas.dataset.mode = state.mode;
       canvas.dataset.links = renderer.active;
       canvas.dataset.idle = renderer.idle;
+      $('memory').textContent = (renderer.memoryBytes.total / 1048576).toFixed(1) + ' MiB';
       $('resolution').textContent = width + ' × ' + height;
       $('rays').textContent = renderer.active * 4 + ' / ' + renderer.batches * 4;
       const t = performance.now();

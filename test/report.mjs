@@ -40,6 +40,12 @@ await inBrowser(
     assert.equal(result.quality, 'eco');
     assert.equal(result.width, await canvas.evaluate((c) => c.width));
     assert.equal(result.software, true);
+    const { scene, screen, shared, total } = result.memoryBytes;
+    assert.equal(total, scene + screen + shared);
+    assert(
+      scene > 4 * result.texels * result.linkedRaysPerTexel && screen > 32 * result.width * result.height
+    );
+    assert.equal(await page.locator('#memory').textContent(), (total / 1048576).toFixed(1) + ' MiB');
     for (const phase of ['camera', 'relight', 'motion', 'motionReference']) {
       const { count, median, p95 } = result[phase].completedFrameMs;
       assert(count === 8 && median > 0 && p95 >= median);

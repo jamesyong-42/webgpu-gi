@@ -64,6 +64,7 @@ export async function benchmark(
     texels: renderer.atlas.texels,
     linkedRaysPerTexel: renderer.active * 4,
     shadowSize: profile.shadow,
+    memoryBytes: renderer.memoryBytes,
     coldStartMs: distribution(warmup),
   };
   for (const phase of Object.keys(phases)) {

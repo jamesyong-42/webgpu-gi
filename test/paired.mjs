@@ -64,6 +64,7 @@ await inBrowser(async (page, url) => {
       texels: b.r.atlas.texels,
       linksPerTexel: b.r.batches * 4,
       shadowSize: b.r.profile.shadow,
+      candidateMemoryBytes: b.r.memoryBytes,
     };
     const draw = async ({ r, state }) => {
       const start = performance.now();
