@@ -237,7 +237,9 @@ fn injectChange(@builtin(global_invocation_id) gid: vec3u) {
   let a = address(gid.x);
   let current = sourceAt(a);
   let previous = textureLoad(outgoing, a.xy, 0);
-  let control = -frame.post.w;
+  // Scale the input and the corresponding estimate by the same gain.
+  // For a moving sun the gain is one.
+  let control = -frame.post.w * frame.settings.y;
   textureStore(filteredOut, a.xy, vec4f(current.rgb - control * previous.rgb, 1));
 }
 
@@ -249,8 +251,10 @@ fn gather(link: u32) -> vec3f {
   let weight = select(1., .86, (link & MIRRORED) != 0u);
   if (packed < 65536u) {
     // Control updates require an unchanged sky. A miss has the same
-    // radiance in both gathers, leaving just (1 - control) of it.
-    return environment(f32(packed - 1u) / 16383. - 1.) * (weight * (1. + min(0., frame.post.w)));
+    // radiance in both gathers, leaving (1 - control * gain) of it.
+    // This residual can be negative when the panels brighten.
+    let residual = 1. + min(0., frame.post.w) * frame.settings.y;
+    return environment(f32(packed - 1u) / 16383. - 1.) * (weight * residual);
   }
   let uv = unpack2x16unorm(packed) * 2.;
   return textureSampleLevel(outgoing, linearFilter, uv, 0).rgb * weight;

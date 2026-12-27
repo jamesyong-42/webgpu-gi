@@ -377,6 +377,74 @@ export async function validateTransport() {
       stats.strips.push(row);
     }
   }
+  // The sky has identical red and green channels. A red panel illuminates
+  // a black receiver. R - G isolates that panel, and G isolates the sky.
+  // Repeat the same cycle as the 24 batches to expose accumulating drift.
+  stats.mixedSources = [];
+  for (const enabled of [false, true]) {
+    const b = sceneBuilder();
+    b.box([0, -0.05, 0], [0.4, 0.1, 0.4], black, { faces: 8, density: 5 });
+    b.box([0.24, 1.011, 0], [0.12, 0.02, 1.2], { ...black, emission: [10, 0, 0] }, { faces: 4 });
+    r.setScene({ objects: b.objects, bounds }, { ...profile, batches: 24, areaLights: true });
+    state.lighting = {
+      sun: [0, 1, 0],
+      intensity: [0, 0, 0],
+      skyColor: [0.91, 0.91, 0.98],
+      sky: 0.038,
+      emission: 1,
+    };
+    const step = () => r.draw(state, { computeOnly: true });
+    while (!r.settled) step();
+    const channels = async () => {
+      const [tile] = await read();
+      return [tile.map(([red, green]) => red - green), tile.map(([, green]) => green)];
+    };
+    const initial = await channels();
+    const peak = [
+      { mean: 0, rms: 0 },
+      { mean: 0, rms: 0 },
+    ];
+    for (let i = 1; i <= 192; i++) {
+      const scale = 1 - 0.05 * Math.min(i % 24, 24 - (i % 24));
+      state.lighting.emission = scale;
+      if (!enabled) r.canUseControl = false;
+      step();
+      if (r.canUseControl !== enabled || r.active !== 24) throw Error('Incorrect panel tracking state');
+      for (const [k, values] of (await channels()).entries()) {
+        let power = 0,
+          error = 0,
+          sum = 0,
+          difference = 0;
+        for (const [j, value] of values.entries()) {
+          const expected = initial[k][j] * (k === 0 ? scale : 1);
+          power += expected ** 2;
+          error += (value - expected) ** 2;
+          sum += expected;
+          difference += value - expected;
+        }
+        peak[k].mean = Math.max(peak[k].mean, Math.abs(difference / sum));
+        peak[k].rms = Math.max(peak[k].rms, Math.sqrt(error / power));
+      }
+    }
+    stats.mixedSources.push({ enabled, panel: peak[0], sky: peak[1] });
+    if (enabled) {
+      check(peak[0].mean, 0, 0.005, 'panel mean drift');
+      check(peak[1].mean, 0, 0.005, 'independent sky mean drift');
+      check(peak[0].rms, 0, 0.025, 'panel spatial drift');
+      check(peak[1].rms, 0, 0.06, 'independent sky spatial drift');
+      check(r.solveTarget - r.age, 2, 0, 'remaining panel sweeps');
+      state.lighting.sky += 0.01;
+      state.lighting.emission -= 0.05;
+      step();
+      if (r.canUseControl) throw Error('The sky also changed');
+      state.lighting.emission = 0.05;
+      step();
+      while (!r.settled) step();
+      state.lighting.emission = 0.08;
+      step();
+      if (r.canUseControl) throw Error('Excessive gain from a dim source');
+    }
+  }
   // Decouple temporal variation and response lag. On an isolated floor
   // only sky contributes to incoming diffuse light. A black patch just
   // above a very large floor sees the cosine-scaled reflected sun instead.

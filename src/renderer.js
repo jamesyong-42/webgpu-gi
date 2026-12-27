@@ -640,25 +640,38 @@ export class Renderer {
         // A switch to or from zero must clear old energy immediately.
         return v === prev || (v > 0 && prev > 0 && Math.abs(v - prev) < 0.1);
       });
-    // Reuse the previous irradiance as a recursive control variate only
-    // for smooth sun movement. Every other source and endpoint must match.
-    // Start after a complete sweep. A partial repair invalidates the pair.
-    const relight =
-      warm &&
-      !moved &&
-      this.canUseControl &&
+    // A complete sweep pairs the previous gather input with its result.
+    // A partial repair or a change to another light invalidates the pair.
+    const paired = warm && !moved && this.canUseControl && !forceSolve && !replace;
+    const sunChange =
+      paired &&
       sunActive &&
       !this.panelGroup &&
-      !forceSolve &&
-      !replace &&
       drift > 0 &&
       drift <= 0.035 &&
       sources.every((value, i) => value === this.prevSources[i]);
+    const panelEdit =
+      warm &&
+      !moved &&
+      !sunActive &&
+      this.panelGroup !== null &&
+      sky === this.prevSources[0] &&
+      emission !== this.prevSources[1];
+    // Warm edits exclude zero at either end. A large relative step from
+    // a very dim emitter can still amplify noise in the previous field.
+    const gain = panelEdit ? emission / this.prevSources[1] : 1;
+    const panelChange =
+      paired &&
+      panelEdit &&
+      gain >= 0.8 &&
+      gain <= 1.25 &&
+      sources.every((value, i) => i === 1 || value === this.prevSources[i]);
+    const relight = sunChange || panelChange;
     if (changed) this.viewSamples = 0;
     if (dirty) {
       this.age = 0;
       this.recovering = warm && this.initialized === this.batches;
-      // A light-only control has a complete cache. Once the sun stops,
+      // A light-only control has a complete cache. Once the edit stops,
       // go straight to the two full sweeps, skipping noisier partial gathers.
       const progressive = relight ? 1 : Math.max(this.batches - this.active, this.recovering ? 4 : 16);
       this.solveTarget = progressive + 2;
@@ -702,17 +715,11 @@ export class Renderer {
     const bloom = state.glow > 0 && (columns !== null || !(previous.glow > 0));
     const { center, radius } = this.scene.bounds;
     let prior = dirty && !warm ? 0 : 1;
-    // A common multiplier on all emitters scales every bounce. In an
-    // otherwise unlit scene this prediction is exact. A dim sky tempers
-    // the gain, and the next gathers correct the remaining discrepancy.
-    if (
-      warm &&
-      !moved &&
-      !sunActive &&
-      this.panelGroup &&
-      sky === this.prevSources[0] &&
-      emission !== this.prevSources[1]
-    ) {
+    // Scale the control by the exact emitter gain. Sky misses will correct
+    // for their unchanged radiance. Without a valid pair, temper the gain
+    // with the sky intensity and use the ordinary progressive gather.
+    if (panelChange) prior = gain;
+    else if (panelEdit) {
       const ratio = (emission + sky) / (this.prevSources[1] + sky);
       prior = Math.min(1.25, Math.max(0.8, ratio));
     }
@@ -731,9 +738,13 @@ export class Renderer {
     else if (this.recovering && !forceSolve) fresh = Math.min(4, this.active + 1) / 20;
     // With less than half a degree of movement the two fields are more
     // strongly correlated. Lower presets can sample a shorter residual.
-    const span = drift <= 0.0087 ? (this.profile.slowSunBatches ?? 4) : 4;
-    const control = span < 4 ? 0.85 : 0.75;
-    if (relight) fresh = span < 4 ? 0.93 : 0.9;
+    const sunBatches = drift <= 0.0087 ? (this.profile.slowSunBatches ?? 4) : 4;
+    const span = panelChange ? 2 : sunBatches;
+    const control = panelChange ? 0.96 : sunBatches < 4 ? 0.85 : 0.75;
+    // Blending a scaled prior back into the panel result would also scale
+    // the sky. Apply its full residual on the same update.
+    if (panelChange) fresh = 1;
+    else if (sunChange) fresh = sunBatches < 4 ? 0.93 : 0.9;
     if (solve) this.canUseControl = refine || relight;
     const viewHistory = samples === 0 ? 0 : Math.min(samples / (samples + 1), coarse ? 0.62 : 0.875);
     const projection = [

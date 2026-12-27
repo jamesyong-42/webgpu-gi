@@ -103,6 +103,26 @@ For smaller sun movements we also varied how many of the 96 stored directions to
 
 Balanced uses 12 directions in this case, saving a quarter of the lookups while keeping most of the improvement. The extra subtraction during light injection and the cost of the other passes also affect the [completed frame times](validation.md#measure-performance).
 
+### Separating the panels from the sky
+
+The [first brightness predictor](https://github.com/jamesyong-42/webgpu-gi/tree/1307baf) scaled the last estimate and blended in a fresh gather of 16 links. Its gain used the sum of sky and panel strengths. The assumption was that the mix of those sources is similar across the room. A point by the open end of the corridor can get most of its light from the sky. A point under a strip can get almost none.
+
+We extended the [recursive control variate](#following-small-movements-of-the-sun) by multiplying the previous estimate **and** its corresponding gather input by the ratio of new to old panel brightness. We then sample the remaining difference. In this [derivation](renderer.md#tracking-emissive-panels) the coefficient for a sky miss differs from the one for a panel hit. In particular, sky corrections can be negative. Both paths retain their existing sample weights.
+
+The first two error columns below measure the filtered lighting and its step-to-step change over the 12 brightness edits in After Hours at reduced density. The last two use the [independent sky test](validation.md#constant-sky-and-changing-emission). They show the largest deviation in the mean sky component and the largest spatial RMS deviation over eight cycles. All errors are percentages.
+
+| Links | c | α | Lighting | Change | Sky mean | Sky RMS |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | First predictor | 0.25 | 6.301 | 3.748 | 20.886 | 20.914 |
+| 4 | 0.95 | 1 | 6.207 | 1.777 | 0.347 | 6.124 |
+| 8 | 0.95 | 0.75 | 5.574 | 1.061 | 13.229 | 13.576 |
+| 8 | 0.95 | 1 | 5.615 | 1.322 | 0.132 | 3.013 |
+| **8** | **0.96** | **1** | **5.582** | **1.105** | **0.133** | **3.738** |
+| 8 | 0.98 | 1 | 5.558 | 0.720 | 0.273 | 7.265 |
+| 12 | 0.95 | 1 | 5.520 | 1.119 | 0.067 | 2.544 |
+
+The partial correction at α = 0.75 looked competitive in the gallery. In the two-source test it scaled part of the constant sky along with the panels. Applying the full correction fixed most of that error. At c = 0.98 the gallery changed more smoothly, but the sky varied twice as much across the receiver as at 0.96. Twelve links lowered spatial noise further. We chose eight to halve the original gather work and kept c at 0.96. These tests informed the choice of parameters.
+
 ### How much does the repair order matter?
 
 [Schied, Peters and Dachsbacher, HPG 2018](https://momentsingraphics.de/HPG2018.html) sample temporal changes in shading to adapt how much history the renderer keeps. [Junkins et al., HPG 2026](https://research.nvidia.com/labs/rtr/publication/junkins2026compatibility/) measure temporal covariance alongside image error. These papers point to a problem with repeated samples. A lighting estimate can change very little from frame to frame simply because the renderer kept using the same rays.

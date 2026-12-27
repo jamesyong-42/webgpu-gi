@@ -125,7 +125,11 @@ fn gatherLink(link: u32) -> vec3f {
   if ((link & 0x7fffu) == 0u && (link & COORDS) != 0u) {
     let payload = link >> 16u;
     let id = panels[(payload & 63u) - 1u].x;
-    return objects[id].light.rgb * frame.sky.w * sq(f32(payload >> 6u) / 1023.);
+    // Unlike ordinary hits these links bypass the outgoing atlas. For
+    // a paired brightness edit, gain * previous emission = new emission.
+    // The residual is therefore just (1 - control) * new emission.
+    let scale = frame.sky.w * (1. + min(0., frame.post.w));
+    return objects[id].light.rgb * scale * sq(f32(payload >> 6u) / 1023.);
   }
   return gather(link);
 }

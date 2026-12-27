@@ -102,8 +102,6 @@ alignment = clamp(μ · d / ‖d‖², 0, 1)
 
 Agreement detects changes that survive averaging across the tile. Alignment reduces the boost for an isolated large sample or one whose color changes in a different direction. Neighbors influence how fast the texel responds. Its RGB still comes exclusively from its own history and current estimate. Both passes index only complete tiles and require no extra allocation. Static and light-only updates with no pending repairs use the ordinary gather.
 
-During a small change to the strength of the emissive panels, a static scene with no sun can exploit linearity. When those panels are the only light, multiplying emission by a constant multiplies all bounces by the same constant. The corridor also has a faint sky. The renderer predicts a gain g by dividing the new emission plus sky strength by the old sum and clamping to [0.8, 1.25]. This is a starting estimate. The next transport steps still evaluate sky and emitted radiance separately. A change to or from zero clears history immediately.
-
 The analytic sun is sampled explicitly using a shadow map. Sky misses and hits on emissive panels enter the diffuse gather once. In the UI, **Direct** includes the sun, visible emitters, highlights and direct reflections. **Indirect** isolates diffuse illumination from this gather. Sky backgrounds remain visible. Because of these conventions, the nonlinear tone curve and bloom, adding two displayed screenshots does not reconstruct the full image.
 
 ### Tracking a moving sun
@@ -119,6 +117,26 @@ Hnew     = max(0, (1 − α + α c) Hold + α G(residual))
 The previous input P is still in the other outgoing texture. The [injection pass](../src/shaders/cache.wgsl) writes O as usual and puts the signed residual in the texture that will later hold filtered light. The gather reads the residual, then the display filter overwrites that temporary data. Subtraction commutes with bilinear interpolation up to storage and arithmetic precision. A sky miss contributes (1 − c) times the usual sky value. Each link still needs a single lookup.
 
 The [scheduler](../src/renderer.js) starts this update after a full sweep and continues while the sun moves smoothly. It compares the two unit sun vectors by their Euclidean distance. Up to a distance of 0.0087, about half a degree, Performance reads eight links and Balanced reads twelve, with c = 0.85 and α = 0.93. High reads sixteen with c = 0.75 and α = 0.90. All presets use the latter settings through 0.035, about two degrees. A larger step, a different sky or intensity, an active panel sampler or a geometry change disables this prediction. A partial repair cannot seed a new run. The ordinary full sweeps still finish the solve.
+
+### Tracking emissive panels
+
+The corridor has two light sources. The brightness slider multiplies all emitters by the same gain g. The faint sky stays fixed. If the sky were black, a converged diffuse solution would scale exactly with g at every bounce. Per step, the renderer predicts g times the previous light and corrects that prediction using eight links. It uses the paired fields above with c = 0.96 and α = 1.
+
+```text
+g        = new emission / old emission
+O        = Dnew + ρ g Hold
+residual = O − c g P
+Hnew     = max(0, c g Hold + G(residual))
+```
+
+The residual for an ordinary hit comes from the temporary texture. Two paths bypass it.
+
+- A direct [panel link](../src/shaders/panels.wgsl) carries the usual sampling weight times (1 − c) times the new emission, since g times the old emission equals the new emission.
+- A sky miss contributes (1 − c g) times the unchanged sky radiance. This can be negative when the panels brighten. Clamping individual contributions would leave the sky too bright.
+
+Applying the entire correction keeps the change in panel brightness from leaking into the sky. The [mixed lighting test](validation.md#constant-sky-and-changing-emission) measures both components separately. The method still has finite sampling error and depends on how closely the previous estimate matches the stored input.
+
+This update requires static geometry, a valid pair of fields, no sunlight, identical sky settings, an absolute emission change below 0.1 and a gain in [0.8, 1.25]. With an incomplete pair or a larger relative step, a small edit instead scales history by the clamped ratio of emission plus sky strength, then uses ordinary gathers. A switch to or from zero clears the previous lighting.
 
 ### Reconstructing the surface field
 
@@ -173,7 +191,7 @@ The link buffer is capped at the smaller of 96 MiB and the device storage bindin
 
 The first solve takes max(16, pending batches) + 2 transport updates. After a small change with an initialized cache, the minimum number of progressive updates drops from 16 to four. Geometry must still complete every pending repair. During recovery the first three frames after a movement start with 10%, 15% and 20% fresh light. Subsequent progressive frames start with 20%. The local response above can increase these weights while repairs are in progress. The last two updates replace the estimate with full sweeps.
 
-A solar control update already has the full set of valid paths. When the sun stops, the next two submissions use every direction. Inserting three partial gathers before those sweeps had sometimes added noise back after a small movement. Starting the full sweeps immediately trades a heavier first update at release for earlier convergence.
+A control update for the sun or the panels already has the full set of valid paths. When the light stops changing, the next two submissions use every direction. Inserting three partial gathers before those sweeps had sometimes added noise back after a small movement. Starting the full sweeps immediately trades a heavier first update at release for earlier convergence.
 
 The first complete sweep restarts the eight-sample view history. With B batches and a still camera that is max(16, B) + 8 submitted frames from cold start. A pure camera change after convergence needs eight view samples. The controller sleeps once the image settles until an input, animation or resize invalidates it. The [edit measurements](validation.md#accuracy-during-edits) count transport updates separately from display samples.
 
