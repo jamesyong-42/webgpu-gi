@@ -368,6 +368,7 @@ select {
 .map-controls h2 {
   font-weight: 550;
   font-size: clamp(22px, 2.3vw, 30px);
+  scroll-margin-top: 16px;
 }
 .maps p,
 .timeline p,

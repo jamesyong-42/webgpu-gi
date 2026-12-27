@@ -61,6 +61,21 @@ for (const run of [paths, dense]) {
 }
 
 await inBrowser(async (page, url) => {
+  async function pauseData(file) {
+    let release;
+    const pending = new Promise((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      url + 'docs/' + file + '.json',
+      async (route) => {
+        await pending;
+        await route.continue();
+      },
+      { times: 1 }
+    );
+    return release;
+  }
   await page.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined }));
   await page.goto(url + '?scene=atrium');
   await page.locator('#still-controls').waitFor();
@@ -262,9 +277,17 @@ await inBrowser(async (page, url) => {
   await reference.selectOption('atlas');
   assert.equal(new URL(page.url()).searchParams.has('reference'), false);
   assert.equal(await canvas.evaluate((c) => c.width), 64);
+  // Changing the edit during a slower CPU read must preserve both choices.
+  const resumePaths = await pauseData('paths-full');
   await reference.selectOption('dense');
+  assert(await reference.isDisabled());
+  await page.locator('#path-action').selectOption('relight');
+  resumePaths();
   await page.waitForFunction(() => !document.getElementById('reference').disabled);
-  assert.equal(new URL(page.url()).searchParams.get('reference'), 'dense');
+  const params = new URL(page.url()).searchParams;
+  assert.equal(params.get('reference'), 'dense');
+  assert.equal(params.get('edit'), 'relight');
+  assert.equal(await page.locator('[data-edit="relight"]').getAttribute('aria-pressed'), 'true');
   for (const [id, stats] of dense.surfaces.entries()) {
     await page.locator('#surface').selectOption(String(id));
     assert((await page.locator('#map-info').innerText()).startsWith(stats.receivers + ' points'));
@@ -297,6 +320,25 @@ await inBrowser(async (page, url) => {
     assert(!overflow, 'Overflow at ' + width);
   }
   assert(await page.locator('#error').isHidden());
+  // Initial fragment navigation happens before the async chart is visible.
+  // Reproduce that order without depending on the speed of a local server.
+  for (const [width, scene] of [
+    [390, 'nocturne'],
+    [1280, 'atrium'],
+  ]) {
+    await page.setViewportSize({ width, height: 820 });
+    const resumeTimeline = await pauseData('recovery');
+    await page.goto(url + 'study/?scene=' + scene + '&edit=relight#timeline-title');
+    const title = page.locator('#timeline-title');
+    assert(await title.isHidden());
+    resumeTimeline();
+    await page.locator('#map-view').waitFor();
+    await page.waitForFunction(() => {
+      const rect = document.getElementById('timeline-title').getBoundingClientRect();
+      return rect.height > 0 && rect.top >= 0 && rect.bottom < innerHeight;
+    });
+    assert.equal(await page.locator('#path-action').inputValue(), 'relight');
+  }
   const privateFile = await page.request.get(url + '.git/config');
   assert.equal(privateFile.status(), 404);
   console.log('Study images, comparisons, data, deep links and responsive layouts passed');

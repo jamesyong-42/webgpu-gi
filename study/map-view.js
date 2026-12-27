@@ -161,7 +161,6 @@ async function selectReference(key) {
   const current = source;
   const control = $('reference');
   const status = $('map-state');
-  const url = new URL(location.href);
   const file = { paths: 'paths', dense: 'paths-full' }[key];
   status.hidden = true;
   if (file && !cache.has(key)) {
@@ -184,6 +183,8 @@ async function selectReference(key) {
     }
   }
   control.value = key;
+  // The visitor may have selected another edit while the paths loaded.
+  const url = new URL(location.href);
   if (key === 'atlas') url.searchParams.delete('reference');
   else url.searchParams.set('reference', key);
   if (location.href !== url.href) history.replaceState(null, '', url);

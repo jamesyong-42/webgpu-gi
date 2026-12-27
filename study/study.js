@@ -168,19 +168,20 @@ for (const button of presets)
     for (const item of presets) item.setAttribute('aria-pressed', item === button);
     showData();
   };
-for (const button of edits)
-  button.onclick = () => {
-    edit = button.dataset.edit;
-    if (edit !== 'rest') {
-      $('path-action').value = edit;
-      $('path-action').dispatchEvent(new Event('change'));
-    }
-    const url = new URL(location.href);
-    if (edit === 'rest') url.searchParams.delete('edit');
-    else url.searchParams.set('edit', edit);
-    history.replaceState(null, '', url);
-    showData();
-  };
+function selectEdit(value) {
+  edit = value;
+  if (edit !== 'rest') {
+    $('path-action').value = edit;
+    if (results) selectTimeline(scene, results[3].sequence);
+  }
+  const url = new URL(location.href);
+  if (edit === 'rest') url.searchParams.delete('edit');
+  else url.searchParams.set('edit', edit);
+  history.replaceState(null, '', url);
+  showData();
+}
+for (const button of edits) button.onclick = () => selectEdit(button.dataset.edit);
+$('path-action').onchange = () => selectEdit($('path-action').value);
 for (const field of ['phase', 'profile', 'held']) $(field).onchange = showData;
 $('field').onchange = () => {
   const map = $('map-mode');
@@ -201,8 +202,12 @@ try {
     })
   );
   showData();
-  selectSurfaceMaps(scene, results[0].balanced.layouts[scene]);
+  const maps = selectSurfaceMaps(scene, results[0].balanced.layouts[scene]);
   selectTimeline(scene, results[3].sequence);
+  // The timeline is hidden during the browser's initial fragment jump.
+  // Let the maps above it finish sizing, and leave readers who scrolled alone.
+  await maps;
+  if (location.hash === '#timeline-title' && !scrollY) $('timeline-title').scrollIntoView();
 } catch {
   results = null;
   $('error').hidden = false;

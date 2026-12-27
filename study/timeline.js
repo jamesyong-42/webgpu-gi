@@ -94,7 +94,7 @@ function update() {
   render();
 }
 
-action.onchange = metric.onchange = update;
+metric.onchange = update;
 range.oninput = render;
 range.onpointermove = (event) => {
   if (event.pointerType !== 'mouse' || event.buttons) return;
