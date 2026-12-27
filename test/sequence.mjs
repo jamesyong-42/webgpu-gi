@@ -16,6 +16,15 @@ const sourceTree = (cwd) => {
   return git('rev-parse', 'HEAD:src');
 };
 const trees = [sourceTree(baseline), sourceTree('.')];
+// A complete reference run can also be held fixed while only the
+// progressive solver changes. Require an explicit revision and check
+// its source tree, fixture, shader and every pose before accepting it.
+const fixed = process.env.REFERENCE_REVISION;
+const referenceTree = fixed
+  ? execFileSync('git', ['rev-parse', '--verify', '--end-of-options', fixed + ':src'], {
+      encoding: 'utf8',
+    }).trim()
+  : trees[1];
 const params = { density: 2, shadow: 1024, samples: 1024, rounds: 16 };
 const batches = 24;
 const directory = 'test/output/sequence';
@@ -26,7 +35,7 @@ const shader = await readFile('test/reference.wgsl', 'utf8');
 const fixture = await readFile('test/quality-tools.mjs', 'utf8');
 const ids = process.env.SCENE ? [process.env.SCENE] : ['cornell', 'nocturne', 'atrium'];
 const actions = ['motion', 'relight'];
-const results = { ...params, trees, directions: batches * 4, changes: 12, scenes: {} };
+const results = { ...params, trees, referenceTree, directions: batches * 4, changes: 12, scenes: {} };
 const progress = (...args) => console.error(new Date().toISOString(), ...args);
 
 await inBrowser(
@@ -59,25 +68,40 @@ await inBrowser(
         references[action] = [];
         for (let left = 12; left >= 1; left--) {
           const file = directory + '/' + id + '-' + action + '-' + left + '.json';
-          const key = { source: trees[1], shader, fixture, layout, adapter: results.adapter, action, left };
+          const key = {
+            source: referenceTree,
+            shader,
+            fixture,
+            layout,
+            adapter: results.adapter,
+            action,
+            left,
+          };
           let field;
-          if (process.env.RESUME === '1') {
+          if (fixed || process.env.RESUME === '1') {
             try {
               const prior = await load(file);
               assert.deepEqual(prior.key, key, 'Incompatible reference, rerun without RESUME');
+              assert(Array.isArray(prior.field));
               field = prior.field;
             } catch (error) {
-              if (error.code !== 'ENOENT') throw error;
+              if (fixed || error.code !== 'ENOENT') throw error;
             }
           }
-          if (!field) {
+          // Recompute one intermediate state per edit using the new
+          // renderer. The reference must remain identical, channel for channel.
+          if (!field || (fixed && left === 6)) {
             progress('Reference', id, action, 12 - left);
             await select(id, 1);
-            field = await page.evaluate(
+            const measured = await page.evaluate(
               (edit) => globalThis.solveReference(edit).then((ref) => ref.settled),
               { action, left }
             );
-            await writeFile(file, JSON.stringify({ key, field }));
+            if (fixed) assert.deepEqual(measured, field, 'Reference solve changed with the renderer');
+            else {
+              field = measured;
+              await writeFile(file, JSON.stringify({ key, field }));
+            }
           }
           assert.equal(field.length, settled.length);
           references[action].push(field);

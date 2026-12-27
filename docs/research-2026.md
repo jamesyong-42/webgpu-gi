@@ -73,13 +73,43 @@ The [CPU comparison](validation.md#reflections) separates the benefit of integra
 
 [Split Radiance Cascades, Freeman, Sannikov and Pitt-Francis, 2026 preprint](https://arxiv.org/abs/2607.20384) uses sparse world-space probes and hit distance to assign contributions to intervals. [Bálint et al., Forget Superresolution, Sample Adaptively, SIGGRAPH 2026](https://balint.io/fssa/) train an adaptive sampling and reconstruction pipeline. These are interesting options for open worlds or sparse screen tracing. Here the geometry fits in surface charts, each diffuse query is inspectable, and the demo can run offline without learned weights.
 
+### Following small movements of the sun
+
+When a cloudless sky lights a clear patch of floor, most of that illumination is unchanged by a small rotation of the sun. A fresh sample of the entire hemisphere can obscure the change we care about. The renderer can instead reuse an estimate of the previous illumination and sample the difference along the same rays.
+
+[Nicolet et al., SIGGRAPH 2023](https://rgl.epfl.ch/publications/Nicolet2023Recursive) derive a recursive control variate in Section 3.2 for successive inverse-rendering iterations. [Shi et al., ReSTCV, SIGGRAPH 2026](https://hercier.github.io/restcv/) use correlated color estimates and sample differences in a reservoir renderer. Their coefficient in Section 5.1.5 accounts for differences in reflectance between receivers. Solstice uses a fixed receiver across time. With unchanged geometry its endpoints line up exactly, so the [implementation](renderer.md#tracking-a-moving-sun) subtracts the two radiance fields once per surface texel before the gather. No path reservoir, second trace or additional atlas is needed.
+
+[Wang et al., Gradient-Domain ReSTIR Path Tracing, Eurographics 2026](https://research.nvidia.com/labs/rtr/publication/wang2026gradient/) estimate differences between pixels and exploit the sparsity of the gradient image. Here the difference is temporal and lives on surfaces, including ones outside the frame. A moving shadow boundary makes the two fields less similar. The following test varies the control coefficient c and the fraction α of the new estimate in the update. Both are fixed over the twelve one-degree sun changes. Every row uses 16 cached directions per change.
+
+| c | α | The Atrium raw | The Atrium filtered | Color Study raw | Color Study filtered |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 0.55 | 18.18 | 9.66 | 12.52 | 6.62 |
+| 0 | 0.46 | 16.42 | 9.40 | 11.10 | 6.42 |
+| 0.25 | 0.65 | 16.86 | 9.13 | 11.40 | 6.16 |
+| 0.50 | 0.75 | 14.96 | 8.52 | 9.67 | 5.59 |
+| **0.75** | **0.90** | **14.00** | **8.39** | **8.15** | **5.24** |
+| 0.90 | 0.96 | 16.28 | 9.34 | 9.11 | 5.75 |
+
+Each entry is normalized RGB error in percent on the last moving frame of the reduced-density test. We used these scenes for tuning. Increasing c too far made both estimates worse. The selected pair also improved the full-density filtered results from 8.42% to 7.15% in The Atrium and from 5.48% to 4.33% in Color Study. The [separate analytic fixtures](validation.md#solar-response) distinguish noise from delayed response to the sun. The gallery clamps negative radiance and rotates through a finite set of directions, so an unbiasedness result for independent samples would not carry over.
+
+For smaller sun movements we also varied how many of the 96 stored directions to read. The following experiment uses the full-density layout and 12 azimuth changes of 0.4° each. The last two columns show the filtered error at the final change. Only the gather width and weights vary. This isolates those choices from the other differences between presets.
+
+| Directions read | c | α | The Atrium | Color Study |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 0 | 0.55 | 7.00% | 4.67% |
+| 8 | 0.85 | 0.93 | 6.53% | 4.14% |
+| 12 | 0.85 | 0.93 | 5.94% | 3.70% |
+| 16 | 0.75 | 0.90 | 5.58% | 3.58% |
+
+Balanced uses 12 directions in this case, saving a quarter of the lookups while keeping most of the improvement. The extra subtraction during light injection and the cost of the other passes also affect the [completed frame times](validation.md#measure-performance).
+
 ### How much does the repair order matter?
 
 [Schied, Peters and Dachsbacher, HPG 2018](https://momentsingraphics.de/HPG2018.html) sample temporal changes in shading to adapt how much history the renderer keeps. [Junkins et al., HPG 2026](https://research.nvidia.com/labs/rtr/publication/junkins2026compatibility/) measure temporal covariance alongside image error. These papers point to a problem with repeated samples. A lighting estimate can change very little from frame to frame simply because the renderer kept using the same rays.
 
 In a 96-ray cache, Solstice groups four-ray batches into four pools of six batches each. During motion a receiver can average stable paths within a pool. Processing batches in memory order reuses almost the same average for six frames. [Interleaving the pools](../src/motion.js) changes the average on the next frame and needs no additional traces. This makes the [temporal noise estimate](renderer.md#reconstructing-the-surface-field) more useful for identifying edges.
 
-The following experiment varies the order and the reconstruction independently. Each cell is the filtered RGB error in percent on the **last moving frame** of the [reduced-density motion test](validation.md#accuracy-during-edits). The camera and display pipeline are excluded.
+The following experiment varies the order and the reconstruction independently, keeping the weight on each new estimate at 34%. Each cell is the filtered RGB error in percent on the **last moving frame** of the [reduced-density motion test](validation.md#accuracy-during-edits). The camera and display pipeline are excluded.
 
 | Pool order | Reconstruction during motion | The Atrium | Color Study | After Hours |
 | --- | --- | ---: | ---: | ---: |
@@ -93,6 +123,20 @@ The adaptive filter alone made two of the three scenes worse. After interleaving
 Continuing to use the pools after the last pose also matters. Switching back to consecutive samples immediately gave errors of 13.23%, 8.79% and 13.16% seven frames later. Keeping the pools until the last repair reduced those errors to 6.15%, 3.68% and 5.94%, respectively. The final two full sweeps use all the directions in either case.
 
 One way to make a cache look steady is to leave it unchanged. That would miss real changes in indirect light. The [continuous edit test](validation.md#continuous-edits) solves a separate reference for every step of a move. It measures both the lighting error and the error in the change from one step to the next. Subtracting the change in the reference keeps a correctly moving shadow from counting as noise.
+
+### How much history should a moving object keep?
+
+We replayed the same 12 steps of object motion in Color Study at reduced density with interleaving and the noise estimate enabled. We varied only the weight α on fresh light. Both error columns are percentages of the reference RMS in linear RGB, after reconstruction. For comparison, the original gallery measured 7.85% lighting error and 3.07% change error. At 34% the new solver followed the average lighting more closely but varied too much between frames.
+
+| Fresh light | Lighting error | Change error | Mean age in updates |
+| ---: | ---: | ---: | ---: |
+| 34% | 4.40 | 3.54 | 1.94 |
+| 26% | 4.09 | 2.82 | 2.85 |
+| **20%** | **3.91** | **2.27** | **4.00** |
+| 16% | 3.83 | 1.93 | 5.25 |
+| 12% | 3.77 | 1.56 | 7.33 |
+
+Mean age is the theoretical value (1 − α) / α for an uninterrupted exponential average. It describes how heavily old inputs weigh in the blend. Recursive bounces, changing visibility and the finite test length all affect the actual delay. At 20% the nominal mean age matches one rotation through the four pools. Reducing the weight to 12% saved another 0.14 percentage points of lighting error here, at the cost of more than three additional updates of mean age. We chose 20% for object motion with unchanged light. A faster move or a larger occluder could favor a different blend.
 
 ### When a wall comes into view
 

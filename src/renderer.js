@@ -9,6 +9,7 @@ export const profiles = {
   eco: {
     density: 5,
     batches: 12,
+    slowSunBatches: 2,
     shadow: 1024,
     sunRadius: 0,
     pixels: 760_000,
@@ -19,6 +20,7 @@ export const profiles = {
   balanced: {
     density: 8,
     batches: 24,
+    slowSunBatches: 3,
     shadow: 2048,
     sunRadius: 0.00465,
     pixels: 1_650_000,
@@ -29,6 +31,7 @@ export const profiles = {
   fine: {
     density: 12,
     batches: 40,
+    slowSunBatches: 4,
     shadow: 4096,
     sunRadius: 0.00465,
     pixels: 3_800_000,
@@ -88,6 +91,7 @@ async function compile(device, format) {
     'collect',
     'repair',
     'inject',
+    'injectChange',
     'bounce',
     'filterCards',
     'polished',
@@ -284,6 +288,7 @@ export class Renderer {
     this.firstBatch = 0;
     this.repairOrder = repairOrder(batches);
     this.interleave = false;
+    this.canUseControl = false;
     this.recovering = false;
     this.initialized = 0;
     this.sweep = sweptBounds(scene);
@@ -338,15 +343,20 @@ export class Renderer {
     this.objectBuffer = common[1];
     this.treeBuffer = geo[2];
     const tiles = { ...common, 4: storage(atlas.blocks) };
-    const inject = (i) =>
-      this.group('inject', {
+    const injection = (i) => {
+      const base = {
         ...tiles,
         6: this.shadow,
         7: this.comparison,
         10: indirect[i],
         13: radiance[i],
         14: direct,
-      });
+      };
+      return {
+        inject: this.group('inject', base),
+        injectChange: this.group('injectChange', { ...base, 11: radiance[1 - i], 15: smooth }),
+      };
+    };
     this.sunGroup = this.group('sun', { 0: this.uniform });
     this.meshGroup = this.group('mesh', { 0: this.uniform });
     const panelBuffer = d.createBuffer({
@@ -368,9 +378,8 @@ export class Renderer {
     this.repairGroup = this.group('repair', { ...paths, 21: this.jobs });
     const barriers = storage(buildBarriers(scene, atlas));
     this.shadeBindings = { ...common, 6: this.shadow, 7: this.comparison, 8: this.linear, 10: smooth };
-    this.pairs = [0, 1].map((i) => ({
-      inject: inject(i),
-      bounce: this.group('bounce', {
+    this.pairs = [0, 1].map((i) => {
+      const bounce = {
         0: this.uniform,
         1: common[1],
         3: common[3],
@@ -383,24 +392,31 @@ export class Renderer {
         12: indirect[1 - i],
         13: radiance[1 - i],
         26: panelBuffer,
-      }),
-      filterCards: this.group('filterCards', {
-        0: common[0],
-        3: common[3],
-        4: tiles[4],
-        10: indirect[1 - i],
-        8: this.linear,
-        15: smooth,
-        28: barriers,
-      }),
-    }));
+      };
+      return {
+        ...injection(i),
+        bounce: this.group('bounce', bounce),
+        // The display filter runs after bounce and replaces every active
+        // texel, so its texture can temporarily carry signed differences.
+        change: this.group('bounce', { ...bounce, 11: smooth }),
+        filterCards: this.group('filterCards', {
+          0: common[0],
+          3: common[3],
+          4: tiles[4],
+          10: indirect[1 - i],
+          8: this.linear,
+          15: smooth,
+          28: barriers,
+        }),
+      };
+    });
     this.expandShadowMap = () => {
       const old = this.shadow.texture;
       this.world.splice(this.world.indexOf(old), 1);
       old.destroy();
       this.shadow = shadowMap(profile.shadow);
       this.shadeBindings[6] = this.shadow;
-      this.pairs.forEach((pair, i) => (pair.inject = inject(i)));
+      this.pairs.forEach((pair, i) => Object.assign(pair, injection(i)));
       if (this.screen.length) this.bindScreen();
     };
     if (this.screen.length) this.bindScreen();
@@ -612,11 +628,28 @@ export class Renderer {
         // A switch to or from zero must clear old energy immediately.
         return v === prev || (v > 0 && prev > 0 && Math.abs(v - prev) < 0.1);
       });
+    // Reuse the previous irradiance as a recursive control variate only
+    // for smooth sun movement. Every other source and endpoint must match.
+    // Start after a complete sweep. A partial repair invalidates the pair.
+    const relight =
+      warm &&
+      !moved &&
+      this.canUseControl &&
+      sunActive &&
+      !this.panelGroup &&
+      !forceSolve &&
+      !replace &&
+      drift > 0 &&
+      drift <= 0.035 &&
+      sources.every((value, i) => value === this.prevSources[i]);
     if (changed) this.viewSamples = 0;
     if (dirty) {
       this.age = 0;
       this.recovering = warm && this.initialized === this.batches;
-      this.solveTarget = Math.max(this.batches - this.active, this.recovering ? 4 : 16) + 2;
+      // A light-only control has a complete cache. Once the sun stops,
+      // go straight to the two full sweeps, skipping noisier partial gathers.
+      const progressive = relight ? 1 : Math.max(this.batches - this.active, this.recovering ? 4 : 16);
+      this.solveTarget = progressive + 2;
     }
     const solve = forceSolve || !this.settled;
     const build = this.active < this.batches;
@@ -671,14 +704,23 @@ export class Renderer {
       const ratio = (emission + sky) / (this.prevSources[1] + sky);
       prior = Math.min(1.25, Math.max(0.8, ratio));
     }
-    const coarse = this.age < 6 || this.active < this.batches;
+    const coarse = this.age < Math.min(this.solveTarget, 6) || this.active < this.batches;
     let fresh = 0.8;
     if (replace || !prior || refine) fresh = 1;
-    else if (moved) fresh = 0.34;
+    // A complete cache rotates among pools of stable directions. Give
+    // those samples time to average. Stay more responsive during startup
+    // or when a simultaneous light change affects the entire scene.
+    else if (moved) fresh = this.interleave && lightKey === this.lastLight ? 0.2 : 0.34;
     else if (warm) fresh = prior === 1 ? 0.55 : 0.25;
     // Keep the last moving estimate while new visibility accumulates.
     // A hard cut or either final complete sweep still replaces history.
     else if (this.recovering && !forceSolve) fresh = Math.min(4, this.active + 1) / 20;
+    // With less than half a degree of movement the two fields are more
+    // strongly correlated. Lower presets can sample a shorter residual.
+    const span = drift <= 0.0087 ? (this.profile.slowSunBatches ?? 4) : 4;
+    const control = span < 4 ? 0.85 : 0.75;
+    if (relight) fresh = span < 4 ? 0.93 : 0.9;
+    if (solve) this.canUseControl = refine || relight;
     const viewHistory = samples === 0 ? 0 : Math.min(samples / (samples + 1), coarse ? 0.62 : 0.875);
     const projection = [
       ...eye,
@@ -717,7 +759,7 @@ export class Renderer {
       state.mode,
       state.split,
       viewHistory,
-      batch,
+      relight ? span : batch,
       this.batches,
       pool ? 1 : Math.min(this.active + 1, this.batches),
       this.steps,
@@ -732,7 +774,7 @@ export class Renderer {
       state.glow,
       phase,
       Number(state.reflections),
-      Number(pool),
+      relight ? -control : Number(pool),
       ...(this.reprojected ? previous.projection : new Float32Array(16)),
     ]);
     this.device.queue.writeBuffer(this.uniform, 0, data);
@@ -756,7 +798,7 @@ export class Renderer {
           reflections: state.reflections,
           glow: state.glow,
         };
-    return { dirty, solve, build, refreshShadow, raster, columns, bloom };
+    return { dirty, solve, build, refreshShadow, raster, columns, bloom, relight };
   }
   draw(state, options = {}) {
     const work = this.updateUniforms(state, options);
@@ -802,7 +844,9 @@ export class Renderer {
       drawMesh(shadow, 'sun', this.sunGroup);
       shadow.end();
     }
-    if (work.dirty) {
+    if (work.relight) {
+      compute('injectChange', this.pairs[this.index].injectChange);
+    } else if (work.dirty) {
       compute('inject', this.pairs[this.index].inject);
     }
     if (work.build) {
@@ -821,7 +865,7 @@ export class Renderer {
     }
     if (work.solve) {
       const pair = this.pairs[this.index];
-      compute('bounce', pair.bounce);
+      compute('bounce', work.relight ? pair.change : pair.bounce);
       this.index = 1 - this.index;
       this.age++;
       this.steps++;

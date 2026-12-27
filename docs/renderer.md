@@ -88,9 +88,25 @@ Hnew(x)      = (1 − α) Hold(x) + α estimate(x)
 
 Injection updates the source atlas and seeds the outgoing atlas before the first gather. A gather reads the previous outgoing map, then writes indirect and outgoing values into a separate pair of RGBA16F textures. The progressive solver rotates through up to four batches, or 16 links per texel per update. Once all paths are valid, the final two Jacobi replacements use every stored direction. This removes the dependence of the final light field on the last small group of samples. Temporal mixing damps noise while additional iterations propagate higher-order bounces. A lighting cut drops the previous indirect term. Motion advances the ray sequence even when geometry invalidates links every frame.
 
+With an initialized cache and a steady light source, each successive object pose contributes [20% fresh light](research-2026.md#how-much-history-should-a-moving-object-keep) to the diffuse estimate. While the cache is still filling or the light is changing at the same time, an object move contributes 34% when history is valid. Direct visibility responds to the new pose immediately. The slower indirect response can leave a trace of the old shadow.
+
 During a small change to the strength of the emissive panels, a static scene with no sun can exploit linearity. When those panels are the only light, multiplying emission by a constant multiplies all bounces by the same constant. The corridor also has a faint sky. The renderer predicts a gain g by dividing the new emission plus sky strength by the old sum and clamping to [0.8, 1.25]. This is a starting estimate. The next transport steps still evaluate sky and emitted radiance separately. A change to or from zero clears history immediately.
 
 The analytic sun is sampled explicitly using a shadow map. Sky misses and hits on emissive panels enter the diffuse gather once. In the UI, **Direct** includes the sun, visible emitters, highlights and direct reflections. **Indirect** isolates diffuse illumination from this gather. Sky backgrounds remain visible. Because of these conventions, the nonlinear tone curve and bloom, adding two displayed screenshots does not reconstruct the full image.
+
+### Tracking a moving sun
+
+During a small change in solar direction the same world-space rays can estimate a change in light. Let P be the previous input to the gather, O the current outgoing field, H the estimated incident light, and G the gather over this update's directions. The [control variate](research-2026.md#following-small-movements-of-the-sun) uses coefficient c and fresh weight α.
+
+```text
+O        = Dnew + ρ Hold
+residual = O − c P
+Hnew     = max(0, (1 − α + α c) Hold + α G(residual))
+```
+
+The previous input P is still in the other outgoing texture. The [injection pass](../src/shaders/cache.wgsl) writes O as usual and puts the signed residual in the texture that will later hold filtered light. The gather reads the residual, then the display filter overwrites that temporary data. Subtraction commutes with bilinear interpolation up to storage and arithmetic precision. A sky miss contributes (1 − c) times the usual sky value. Each link still needs a single lookup.
+
+The [scheduler](../src/renderer.js) starts this update after a full sweep and continues while the sun moves smoothly. It compares the two unit sun vectors by their Euclidean distance. Up to a distance of 0.0087, about half a degree, Performance reads eight links and Balanced reads twelve, with c = 0.85 and α = 0.93. High reads sixteen with c = 0.75 and α = 0.90. All presets use the latter settings through 0.035, about two degrees. A larger step, a different sky or intensity, an active panel sampler or a geometry change disables this prediction. A partial repair cannot seed a new run. The ordinary full sweeps still finish the solve.
 
 ### Reconstructing the surface field
 
@@ -108,10 +124,10 @@ When the next edit preserves history, let α be the fraction of fresh light, g t
 
 ```text
 Δ    = Hnew − g Hold
-Vnew = (1 − α) g² Vold + ½ ‖Δ‖²
+Vnew = (1 − α + α c) g² Vold + ½ ‖Δ‖²
 ```
 
-For stationary, independent estimates of variance σ² with g = 1, exponential averaging has variance α σ² / (2 − α). At equilibrium the expected squared change is twice α times this variance. The update above has that fixed point. In motion, changes in the true signal and reuse of correlated rays also affect Δ. The estimate controls only reconstruction. During edits the shader keeps the fast kernel when the squared RGB difference between the center and its smoothed value is at most 0.55 times the local variance estimate.
+For stationary, independent estimates of variance σ² with g = 1 and c = 0, exponential averaging has variance α σ² / (2 − α). At equilibrium the expected squared change is twice α times this variance. The update above has that fixed point. In motion, changes in the true signal and reuse of correlated rays also affect Δ. The estimate controls only reconstruction. During edits the shader keeps the fast kernel when the squared RGB difference between the center and its smoothed value is at most 0.55 times the local variance estimate.
 
 The filter estimates local noise from the connected binomial neighborhood. A second 3 × 3 pass within the same shader attenuates taps whose squared RGB difference is large relative to this noise. The output alpha channel now carries the low ten bits of the geometric mask. During display, a nonzero interpolated alpha invokes a four-texel lookup that chooses the appropriate side of the cut. Contact visibility from nearby screen depths further attenuates only the displayed diffuse light.
 
@@ -144,6 +160,8 @@ During small camera moves in a settled scene, reproject each visible world posit
 The link buffer is capped at the smaller of 96 MiB and the device storage binding limit. A dense scene can use fewer links than the profile maximum. The in-app counter reports the effective number. Performance mode skips volumetric scattering and uses sharp reflections throughout. Software adapters in the viewer get a smaller Performance profile to keep the controls usable.
 
 The first solve takes max(16, pending batches) + 2 transport updates. After a small change with an initialized cache, the minimum number of progressive updates drops from 16 to four. Geometry must still complete every pending repair. While recovery is in progress the first three frames after a movement use 10%, 15% and 20% fresh light. Subsequent progressive frames use 20%. The last two updates replace the estimate with full sweeps.
+
+A solar control update already has the full set of valid paths. When the sun stops, the next two submissions use every direction. Inserting three partial gathers before those sweeps had sometimes added noise back after a small movement. Starting the full sweeps immediately trades a heavier first update at release for earlier convergence.
 
 The first complete sweep restarts the eight-sample view history. With B batches and a still camera that is max(16, B) + 8 submitted frames from cold start. A pure camera change after convergence needs eight view samples. The controller sleeps once the image settles until an input, animation or resize invalidates it. The [edit measurements](validation.md#accuracy-during-edits) count transport updates separately from display samples.
 

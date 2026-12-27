@@ -11,6 +11,7 @@ const entries = [
   'collect',
   'repair',
   'inject',
+  'injectChange',
   'bounce',
   'filterCards',
   'shadowVS',

@@ -377,6 +377,84 @@ export async function validateTransport() {
       stats.strips.push(row);
     }
   }
+  // Decouple temporal variation and response lag. On an isolated floor
+  // only sky contributes to incoming diffuse light. A black patch just
+  // above a very large floor sees the cosine-scaled reflected sun instead.
+  const solar = (degrees) => {
+    const t = (degrees * Math.PI) / 180;
+    return [Math.sin(t), Math.cos(t), 0];
+  };
+  stats.sunMotion = [];
+  for (const skyTest of [true, false])
+    for (const enabled of [false, true]) {
+      const current = () => {
+        // Ablation uses the ordinary temporal blend on the same renderer.
+        if (!enabled) r.canUseControl = false;
+        r.draw(state, { computeOnly: true });
+      };
+      const b = sceneBuilder();
+      const albedo = [0.75, 0.5, 0.25];
+      const size = skyTest ? 2 : 512;
+      b.box([0, -0.1, 0], [size, 0.2, size], { albedo }, { faces: 1 << 3 });
+      if (!skyTest) b.box([0, 0.21, 0], [0.01, 0.02, 0.01], { albedo: [0, 0, 0] }, { faces: 1 << 2 });
+      r.setScene(
+        { objects: b.objects, bounds: { center: [0, 0, 0], radius: size } },
+        { ...profile, density: 16 / size, batches: 24, slowSunBatches: 2 }
+      );
+      const horizon = [0.91, 0.91, 0.98];
+      state.lighting = {
+        intensity: [1, 1, 1],
+        sun: solar(38),
+        sky: +skyTest,
+        skyColor: horizon,
+        emission: 0,
+      };
+      while (!r.settled) current();
+      for (const degrees of [0.4, 1]) {
+        let error = 0,
+          deltaError = 0,
+          count = 0,
+          peak = 0;
+        let previous;
+        for (let step = 0; step <= 24; step++) {
+          const angle = 38 + degrees * Math.min(step, 24 - step);
+          state.lighting.sun = solar(angle);
+          if (step) {
+            current();
+            if (r.canUseControl !== enabled || r.active !== r.batches)
+              throw Error('Unexpected solar control state');
+          }
+          // Sky radiance equals horizon * (0.605 + 0.495 y). The cosine
+          // PDF has E[y]=2/3. In the second scene the sky is black.
+          const target = skyTest
+            ? horizon.map((x) => x * 0.935)
+            : albedo.map((x) => x * state.lighting.sun[1]);
+          const values = (await read()).at(-1).flat();
+          const residual = values.map((x, i) => x - target[i % 3]);
+          if (step) {
+            for (const [i, v] of residual.entries()) {
+              error += v * v;
+              deltaError += (v - previous[i]) ** 2;
+              peak = Math.max(peak, Math.abs(v));
+              count++;
+            }
+          }
+          previous = residual;
+        }
+        const rms = Math.sqrt(error / count);
+        const change = Math.sqrt(deltaError / count);
+        const base = stats.sunMotion.find((s) => s.skyTest === skyTest && s.degrees === degrees);
+        stats.sunMotion.push({ skyTest, degrees, enabled, rms, change, peak });
+        check(rms, 0, enabled ? base.rms * 0.75 : 0.03, 'sun motion error');
+        check(change, 0, enabled ? base.change * 0.75 : 0.03, 'sun motion variation');
+      }
+      state.lighting.sky = 0;
+      state.lighting.intensity = [0, 0, 0];
+      state.lighting.sun = solar(38.4);
+      current();
+      check(maximum(await read(), [0, 0, 0]), 0, 0, 'source cut must clear solar control');
+      if (r.canUseControl) throw Error('Stale control after a lighting cut');
+    }
   await d.queue.onSubmittedWorkDone();
   r.destroy();
   if (errors.length) throw Error(errors.join('\n'));

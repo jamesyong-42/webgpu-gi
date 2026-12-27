@@ -209,19 +209,36 @@ fn reflectance(o: ObjectData) -> vec3f {
 
 // Lighting edits only rebuild the source term. Seed the read atlas with
 // current direct lighting so even the first solve contains one full bounce.
-@compute @workgroup_size(64)
-fn inject(@builtin(global_invocation_id) gid: vec3u) {
-  if (gid.x >= arrayLength(&tiles) * 16u) {
-    return;
-  }
-  let a = address(gid.x);
+fn sourceAt(a: Address) -> vec4f {
   let o = objects[a.id];
   let s = surfaceAt(o, a.face, a.uv);
   let lit = frame.sunlight.rgb * sunVisibility(s.p, s.n);
   let direct = o.light.rgb * frame.sky.w + reflectance(o) * lit;
   let prior = textureLoad(indirectMap, a.xy, 0).rgb * frame.settings.y;
   textureStore(directOut, a.xy, vec4f(direct, 1));
-  textureStore(outgoingOut, a.xy, vec4f(direct + prior * reflectance(o), 1));
+  let current = vec4f(direct + prior * reflectance(o), 1);
+  textureStore(outgoingOut, a.xy, current);
+  return current;
+}
+
+@compute @workgroup_size(64)
+fn inject(@builtin(global_invocation_id) gid: vec3u) {
+  if (gid.x < arrayLength(&tiles) * 16u) {
+    _ = sourceAt(address(gid.x));
+  }
+}
+
+// Only light changed. The opposite ping-pong slot still holds the exact
+// input of the preceding gather. Subtract it here, once per texel, so
+// every hit fetches a single signed RGB value even with bilinear sampling.
+@compute @workgroup_size(64)
+fn injectChange(@builtin(global_invocation_id) gid: vec3u) {
+  if (gid.x >= arrayLength(&tiles) * 16u) { return; }
+  let a = address(gid.x);
+  let current = sourceAt(a);
+  let previous = textureLoad(outgoing, a.xy, 0);
+  let control = -frame.post.w;
+  textureStore(filteredOut, a.xy, vec4f(current.rgb - control * previous.rgb, 1));
 }
 
 fn gather(link: u32) -> vec3f {
@@ -231,7 +248,9 @@ fn gather(link: u32) -> vec3f {
   }
   let weight = select(1., .86, (link & MIRRORED) != 0u);
   if (packed < 65536u) {
-    return environment(f32(packed - 1u) / 16383. - 1.) * weight;
+    // Control updates require an unchanged sky. A miss has the same
+    // radiance in both gathers, leaving just (1 - control) of it.
+    return environment(f32(packed - 1u) / 16383. - 1.) * (weight * (1. + min(0., frame.post.w)));
   }
   let uv = unpack2x16unorm(packed) * 2.;
   return textureSampleLevel(outgoing, linearFilter, uv, 0).rgb * weight;
@@ -306,10 +325,11 @@ fn gatherActive(i: u32, count: u32) -> vec4f {
     let v = dot(d, d) * f32(split) / f32(activeCount - split);
     return vec4f(mean, select(-1., v, split > 0u));
   }
-  let batches = min(activeCount, 4u);
+  let span = select(4u, u32(frame.solve.x), frame.post.w < 0.);
+  let batches = min(activeCount, span);
   var sum = vec3f(0);
   for (var k = 0u; k < batches; k++) {
-    let ordinal = (u32(frame.solve.w) * 4u + k) % activeCount;
+    let ordinal = (u32(frame.solve.w) * span + k) % activeCount;
     let batch = (u32(frame.settings.z) + ordinal) % u32(frame.solve.y);
     let packedBatch = readLinks[batch * count + i];
     for (var j = 0u; j < 4u; j++) {
@@ -333,7 +353,11 @@ fn bounce(@builtin(global_invocation_id) gid: vec3u) {
   let old = history.rgb * frame.settings.y;
   let estimate = gatherActive(i, count);
   let factor = select(1., 4. / 3., frame.sweepHi.w > 0.);
-  let light = mix(estimate.rgb * factor, old, frame.settings.x);
+  // A control update gathers G(current - c * previous). Restore c times
+  // the old light before blending. Signed residuals can undershoot near
+  // a moving shadow, so constrain the reconstructed radiance to be nonnegative.
+  let reuse = -min(0., frame.post.w) * (1. - frame.settings.x);
+  let light = max(vec3f(0.), mix(estimate.rgb * factor, old, frame.settings.x) + old * reuse);
   let direct = textureLoad(directMap, a.xy, 0).rgb;
   // A complete sweep initializes variance from the two disjoint groups.
   // During edits, propagate it using the squared change of the blended
@@ -341,7 +365,8 @@ fn bounce(@builtin(global_invocation_id) gid: vec3u) {
   var noise = clamp(estimate.w * factor * factor, -1., 65504.);
   if (noise < 0. && history.w >= 0. && frame.settings.x > 0.) {
     let update = light - old;
-    noise = min(65504., frame.settings.x * history.w * sq(frame.settings.y) + .5 * dot(update, update));
+    let retained = frame.settings.x + reuse;
+    noise = min(65504., retained * history.w * sq(frame.settings.y) + .5 * dot(update, update));
   }
   textureStore(indirectOut, a.xy, vec4f(light, noise));
   textureStore(outgoingOut, a.xy, vec4f(direct + reflectance(objects[a.id]) * light, 1));
