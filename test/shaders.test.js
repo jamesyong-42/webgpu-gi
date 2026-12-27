@@ -13,6 +13,8 @@ const entries = [
   'inject',
   'injectChange',
   'bounce',
+  'motionEstimate',
+  'motionUpdate',
   'filterCards',
   'shadowVS',
   'cameraVS',

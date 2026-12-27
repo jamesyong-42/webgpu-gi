@@ -68,7 +68,9 @@ This assumes one rigid assembly, known motion bounds and stable material and car
 
 The repair order matters even when two orders trace exactly the same rays. Suppose 24 batches hold 96 endpoints per texel. If each batch draws from a shared pool of six, visiting them in sequence reuses nearly the same stable estimate six frames in a row. [The scheduler](../src/motion.js) visits batches 0, 6, 12, 18, then 1, 7, 13, 19, and so on. It continues this order when the object stops until all damaged links are repaired. A short last pool contributes only its actual batches. The first build always runs sequentially so a partially initialized cache never exposes unwritten links.
 
-Once the buffer has been initialized, each new pose can use the freshly repaired batch and **any unmarked ray**. To bound bandwidth, split the buffer into fixed groups of up to six batches. Compute the mean radiance of all unmarked links for a texel in the current group. Replace each unmarked slot in the current batch with this mean. A marked slot uses only its freshly repaired value. Even the stable links look up current radiance, so they respond to moving shadows.
+Once the buffer has been initialized, each new pose can use the freshly repaired batch and **any unmarked ray**. To bound bandwidth, Performance splits its 48 directions into three groups of four batches, limiting a gather to 16 links. Balanced and High use up to six batches per group. The six-batch software fallback stays in a single group.
+
+Compute the mean radiance of all unmarked links for a texel in the current group. Replace each unmarked slot in the current batch with this mean. A marked slot uses only its freshly repaired value. Even the stable links look up current radiance, so they respond to moving shadows.
 
 If a batch contains m marked slots, add those m values to (4 − m) times the stable mean. Divide by four in the cosine-only estimator, or three with the panel proposal and balance weights. With no stable links the second term vanishes. For a fixed scene, summing over a group gives the stable mean exactly as many slots as there are stable links in that group, preserving the cycle average. The [motion test](validation.md#temporal-variation) measures both temporal variation and agreement with the original cycle.
 
@@ -88,7 +90,17 @@ Hnew(x)      = (1 − α) Hold(x) + α estimate(x)
 
 Injection updates the source atlas and seeds the outgoing atlas before the first gather. A gather reads the previous outgoing map, then writes indirect and outgoing values into a separate pair of RGBA16F textures. The progressive solver rotates through up to four batches, or 16 links per texel per update. Once all paths are valid, the final two Jacobi replacements use every stored direction. This removes the dependence of the final light field on the last small group of samples. Temporal mixing damps noise while additional iterations propagate higher-order bounces. A lighting cut drops the previous indirect term. Motion advances the ray sequence even when geometry invalidates links every frame.
 
-With an initialized cache and a steady light source, each successive object pose contributes [20% fresh light](research-2026.md#how-much-history-should-a-moving-object-keep) to the diffuse estimate. While the cache is still filling or the light is changing at the same time, an object move contributes 34% when history is valid. Direct visibility responds to the new pose immediately. The slower indirect response can leave a trace of the old shadow.
+With an initialized cache and a steady light source, each successive object pose starts with 14% fresh light for the four-batch groups and 16% elsewhere. During startup or a simultaneous lighting change this starts at 34% when history is valid. Direct visibility responds to the new pose immediately. A [moving shadow](research-2026.md#following-a-moving-shadow) may need a much faster indirect response than the quiet parts of the room.
+
+During repairs, let d be a texel's fresh RGB estimate minus its predicted light before mixing. The [motionEstimate pass](../src/shaders/cache.wgsl) writes d and its squared length over the four words previously reserved for this texel's repair jobs. Those jobs have all finished. The count at the beginning of the buffer stays intact. The next pass, **motionUpdate**, reads each 4 × 4 tile to form the mean change μ and the mean squared change E. Small denominators are clamped in the implementation.
+
+```text
+agreement = ‖μ‖² / E
+alignment = clamp(μ · d / ‖d‖², 0, 1)
+α         = mix(starting weight, 0.95, alignment × smoothstep(0.08, 0.42, agreement))
+```
+
+Agreement detects changes that survive averaging across the tile. Alignment reduces the boost for an isolated large sample or one whose color changes in a different direction. Neighbors influence how fast the texel responds. Its RGB still comes exclusively from its own history and current estimate. Both passes index only complete tiles and require no extra allocation. Static and light-only updates with no pending repairs use the ordinary gather.
 
 During a small change to the strength of the emissive panels, a static scene with no sun can exploit linearity. When those panels are the only light, multiplying emission by a constant multiplies all bounces by the same constant. The corridor also has a faint sky. The renderer predicts a gain g by dividing the new emission plus sky strength by the old sum and clamping to [0.8, 1.25]. This is a starting estimate. The next transport steps still evaluate sky and emitted radiance separately. A change to or from zero clears history immediately.
 
@@ -159,7 +171,7 @@ During small camera moves in a settled scene, reproject each visible world posit
 
 The link buffer is capped at the smaller of 96 MiB and the device storage binding limit. A dense scene can use fewer links than the profile maximum. The in-app counter reports the effective number. Performance mode skips volumetric scattering and uses sharp reflections throughout. Software adapters in the viewer get a smaller Performance profile to keep the controls usable.
 
-The first solve takes max(16, pending batches) + 2 transport updates. After a small change with an initialized cache, the minimum number of progressive updates drops from 16 to four. Geometry must still complete every pending repair. While recovery is in progress the first three frames after a movement use 10%, 15% and 20% fresh light. Subsequent progressive frames use 20%. The last two updates replace the estimate with full sweeps.
+The first solve takes max(16, pending batches) + 2 transport updates. After a small change with an initialized cache, the minimum number of progressive updates drops from 16 to four. Geometry must still complete every pending repair. During recovery the first three frames after a movement start with 10%, 15% and 20% fresh light. Subsequent progressive frames start with 20%. The local response above can increase these weights while repairs are in progress. The last two updates replace the estimate with full sweeps.
 
 A solar control update already has the full set of valid paths. When the sun stops, the next two submissions use every direction. Inserting three partial gathers before those sweeps had sometimes added noise back after a small movement. Starting the full sweeps immediately trades a heavier first update at release for earlier convergence.
 

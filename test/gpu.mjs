@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PNG } from 'pngjs';
 import { inBrowser } from './browser.mjs';
+import { measureShutter } from './shutter.mjs';
 import { validateTransport } from './transport.mjs';
 import { validateReuse } from './reuse.mjs';
 import { validateReprojection } from './reprojection.mjs';
@@ -34,6 +35,15 @@ await inBrowser(
     console.log('Visible reflection queue', await page.evaluate(validateReflections));
     console.log('Card filtering and thin dividers', await page.evaluate(validateFiltering));
     console.log('Display reuse versus full shading', await page.evaluate(validateEdits));
+    const shutter = await page.evaluate(measureShutter);
+    for (const { steps, error, meanError, closed, restored } of shutter) {
+      const fast = steps === 12;
+      assert(error < (fast ? 0.4 : 0.22), 'Per-texel shutter error');
+      assert(meanError < (fast ? 0.18 : 0.11), 'Shutter response lag');
+      assert(closed < (fast ? 0.05 : 0.01), 'Stale light behind the closed shutter');
+      assert(Math.abs(restored - 1) < (fast ? 0.12 : 0.03), 'Light failed to return after reopening');
+      console.log('Shutter response', { steps, error, meanError, closed, restored });
+    }
     const stats = await page.evaluate(validateTransport);
     console.log('Analytic irradiance checks', stats);
     console.log('Visibility repair versus full retrace', await page.evaluate(validateReuse));

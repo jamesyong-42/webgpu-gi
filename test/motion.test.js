@@ -6,15 +6,18 @@ import { scenes } from '../src/scenes.js';
 import { sub } from '../src/math.js';
 
 test('staggered repair visits every batch exactly once, including a short final group', () => {
-  for (let count = 1; count <= 256; count++) {
-    const order = repairOrder(count);
-    assert.equal(order.length, count);
-    assert.equal(new Set(order).size, count);
-    for (const i of order) assert(i >= 0 && i < count);
-    const groups = Math.ceil(count / 6);
-    for (let i = 0; i < groups; i++) assert.equal(order[i], i * 6);
-  }
+  for (const pool of [4, 6])
+    for (let count = 1; count <= 256; count++) {
+      const order = repairOrder(count, pool);
+      assert.equal(order.length, count);
+      assert.equal(new Set(order).size, count);
+      for (const i of order) assert(i >= 0 && i < count);
+      const groups = Math.ceil(count / pool);
+      for (let i = 0; i < groups; i++) assert.equal(order[i], i * pool);
+    }
   assert.deepEqual(repairOrder(13), [0, 6, 12, 1, 7, 2, 8, 3, 9, 4, 10, 5, 11]);
+  assert.deepEqual(repairOrder(12, 4), [0, 4, 8, 1, 5, 9, 2, 6, 10, 3, 7, 11]);
+  assert.throws(() => repairOrder(12, 0), /pool size/);
 });
 
 for (const scene of scenes) {

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 404" role="img" aria-labelledby="title desc">
+<title id="title">Light on the receiver as a shutter closes and reopens twice</title>
+<desc id="desc">Mean light relative to the exact open value over 48 updates. The shutter closes at updates 12 and 36. It reopens at 24 and 48.</desc>
+<rect width="1000" height="404" rx="16" fill="#111214"/>
+<g font-family="Arial, sans-serif" font-size="17" fill="#c5c7cb">
+<text x="32" y="48" font-size="22" font-weight="bold" fill="#f6f5f0">Light reaching the receiver</text>
+<path d="M84 324H948" stroke="#414347"/>
+<text x="70" y="330" text-anchor="end">0%</text>
+<path d="M84 270H948" stroke="#414347"/>
+<text x="70" y="276" text-anchor="end">25%</text>
+<path d="M84 216H948" stroke="#414347"/>
+<text x="70" y="222" text-anchor="end">50%</text>
+<path d="M84 162H948" stroke="#414347"/>
+<text x="70" y="168" text-anchor="end">75%</text>
+<path d="M84 108H948" stroke="#414347"/>
+<text x="70" y="114" text-anchor="end">100%</text>
+<path d="M84 92V337" stroke="#484b51" stroke-dasharray="3 5"/>
+<text x="84" y="361" text-anchor="middle">0</text>
+<text x="84" y="384" text-anchor="middle">Open</text>
+<path d="M300 92V337" stroke="#484b51" stroke-dasharray="3 5"/>
+<text x="300" y="361" text-anchor="middle">12</text>
+<text x="300" y="384" text-anchor="middle">Closed</text>
+<path d="M516 92V337" stroke="#484b51" stroke-dasharray="3 5"/>
+<text x="516" y="361" text-anchor="middle">24</text>
+<text x="516" y="384" text-anchor="middle">Open</text>
+<path d="M732 92V337" stroke="#484b51" stroke-dasharray="3 5"/>
+<text x="732" y="361" text-anchor="middle">36</text>
+<text x="732" y="384" text-anchor="middle">Closed</text>
+<path d="M948 92V337" stroke="#484b51" stroke-dasharray="3 5"/>
+<text x="948" y="361" text-anchor="middle">48</text>
+<text x="948" y="384" text-anchor="middle">Open</text>
+<g stroke="#f6f5f0" stroke-width="3.5" stroke-dasharray="2 6" stroke-linecap="round" stroke-linejoin="round" fill="none">
+<polyline points="84,108 102,108 120,108 138,110.28 156,128.38 174,164.02 192,214.47 210,266.07 228,302.9 246,321.64 264,324 282,324 300,324 318,324 336,324 354,321.64 372,302.9 390,266.07 408,214.47 426,164.02 444,128.38 462,110.28 480,108 498,108 516,108 534,108 552,108 570,110.28 588,128.38 606,164.02 624,214.47 642,266.07 660,302.9 678,321.64 696,324 714,324 732,324 750,324 768,324 786,321.64 804,302.9 822,266.07 840,214.47 858,164.02 876,128.38 894,110.28 912,108 930,108 948,108"/><path d="M508 42h36"/></g>
+<text x="556" y="48" fill="#f6f5f0">Analytic</text>
+<g stroke="#8daacb" stroke-width="3.5" stroke-dasharray="9 6" stroke-linecap="round" stroke-linejoin="round" fill="none">
+<polyline points="84,107.64 102,107.7 120,119.17 138,112.05 156,117.15 174,124.6 192,150.75 210,191.69 228,226.06 246,258.54 264,280.8 282,295.49 300,305.18 318,311.58 336,315.8 354,318.59 372,316.35 390,300.17 408,267.44 426,236.04 444,203.07 462,158.44 480,149.4 498,140.98 516,128.9 534,121.74 552,128.45 570,118.18 588,121.19 606,127.27 624,152.51 642,192.85 660,226.83 678,259.05 696,281.13 714,295.71 732,305.33 750,311.68 768,315.87 786,318.63 804,316.37 822,300.19 840,267.45 858,236.04 876,203.07 894,158.44 912,149.4 930,140.98 948,128.9"/><path d="M664 42h36"/></g>
+<text x="712" y="48" fill="#8daacb">Original</text>
+<g stroke="#ff965d" stroke-width="3.5" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round" fill="none">
+<polyline points="84,108.46 102,108.74 120,108.65 138,110.98 156,120.82 174,150.09 192,192.12 210,237.71 228,281.92 246,304.87 264,314.06 282,317.42 300,319.26 318,320.43 336,321.24 354,321.57 372,315.16 390,287.69 408,242.47 426,199.86 444,159.64 462,134 480,125.58 498,121.87 516,119.59 534,116.98 552,114.56 570,115.68 588,124.19 606,150.79 624,192.2 642,237.46 660,282.18 678,305.17 696,314.24 714,317.52 732,319.34 750,320.48 768,321.28 786,321.6 804,315.19 822,287.69 840,242.47 858,199.85 876,159.65 894,134 912,125.57 930,121.86 948,119.59"/><path d="M824 42h36"/></g>
+<text x="872" y="48" fill="#ff965d">Updated</text>
+</g></svg>

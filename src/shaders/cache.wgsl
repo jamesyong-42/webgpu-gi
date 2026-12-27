@@ -266,8 +266,19 @@ fn gather(link: u32) -> vec3f {
 // once, even when the fraction of moving paths varies from batch to batch.
 fn gatherMoving(i: u32, count: u32) -> vec3f {
   let current = u32(frame.solve.x);
-  let first = current / 6u * 6u;
-  let end = min(first + 6u, u32(frame.solve.y));
+  // A moving receiver has no stable paths. Its four repaired links
+  // are the only valid samples for the new pose.
+  if (inMotion(f32(tiles[i >> 4u].x))) {
+    let batch = readLinks[current * count + i];
+    var sum = vec3f(0);
+    for (var j = 0u; j < 4u; j++) {
+      sum += gatherLink(batch[j]);
+    }
+    return sum * .25;
+  }
+  let pool = u32(frame.post.w);
+  let first = current / pool * pool;
+  let end = min(first + pool, u32(frame.solve.y));
   var fixedSum = vec3f(0);
   var fixedCount = 0u;
   var freshSum = vec3f(0);
@@ -297,9 +308,8 @@ fn gatherMoving(i: u32, count: u32) -> vec3f {
 }
 
 fn gatherActive(i: u32, count: u32) -> vec4f {
-  // Moving receivers have no stable directions. They use the single
-  // repaired batch through the ordinary progressive path below.
-  if (frame.post.w > .5 && !inMotion(f32(tiles[i >> 4u].x))) {
+  // Cuts and unblended measurements can skip the adaptive motion pass.
+  if (frame.post.w > .5) {
     return vec4f(gatherMoving(i, count), -1.);
   }
   let activeCount = u32(frame.solve.z);
@@ -339,35 +349,102 @@ fn gatherActive(i: u32, count: u32) -> vec4f {
   return vec4f(sum / (4. * f32(batches)), -1.);
 }
 
+// A second view of the repair queue after all its jobs have completed.
+// Four scalar members keep the alignment at four bytes so the first
+// entry follows the count exactly. A vec4f here would add 12 bytes.
+struct MotionDelta {
+  r: f32,
+  g: f32,
+  b: f32,
+  energy: f32,
+}
+
+struct MotionScratch {
+  count: u32,
+  changes: array<MotionDelta>,
+}
+
+@group(0) @binding(31) var<storage, read_write> scratch: MotionScratch;
+
+fn changeAt(i: u32) -> vec4f {
+  let d = scratch.changes[i];
+  return vec4f(d.r, d.g, d.b, d.energy);
+}
+
+@compute @workgroup_size(64)
+fn motionEstimate(@builtin(global_invocation_id) gid: vec3u) {
+  let count = arrayLength(&tiles) * 16u;
+  let i = gid.x;
+  if (i >= count) { return; }
+  let a = address(i);
+  let old = textureLoad(indirectMap, a.xy, 0).rgb * frame.settings.y;
+  let factor = select(1., 4. / 3., frame.sweepHi.w > 0.);
+  let delta = gatherMoving(i, count) * factor - old;
+  scratch.changes[i] = MotionDelta(delta.r, delta.g, delta.b, dot(delta, delta));
+}
+
+// Independent sampling error tends to cancel across a 4x4 surface tile,
+// while a moving shadow often changes many estimates together. Share
+// only the confidence. A texel always blends its own light.
+fn historyWeight(i: u32, delta: vec4f) -> f32 {
+  let tile = i & ~15u;
+  var sum = vec4f(0);
+  for (var j = 0u; j < 16u; j++) {
+    sum += changeAt(tile + j);
+  }
+  // Squared length of the mean divided by mean squared length. One
+  // firefly gives 1/16. Sixteen identical nonzero changes give one.
+  let agreement = dot(sum.rgb, sum.rgb) / max(1e-10, 16. * sum.w);
+  // Project the tile mean onto this texel's change. A disagreement
+  // keeps its normal blend. A large outlier receives only a small boost.
+  let alignment = clamp(dot(sum.rgb, delta.rgb) / max(1e-10, 16. * delta.w), 0., 1.);
+  return mix(frame.settings.x, .05, alignment * smoothstep(.08, .42, agreement));
+}
+
+fn storeLight(a: Address, history: vec4f, old: vec3f, light: vec3f, retained: f32, variance: f32) {
+  let direct = textureLoad(directMap, a.xy, 0).rgb;
+  // A complete sweep initializes variance from the two disjoint groups.
+  // During edits, propagate it using the squared change of the blended
+  // estimate. A negative alpha still means the cache has no reliable prior.
+  var noise = clamp(variance, -1., 65504.);
+  if (noise < 0. && history.w >= 0. && retained > 0.) {
+    let update = light - old;
+    noise = min(65504., retained * history.w * sq(frame.settings.y) + .5 * dot(update, update));
+  }
+  textureStore(indirectOut, a.xy, vec4f(light, noise));
+  textureStore(outgoingOut, a.xy, vec4f(direct + reflectance(objects[a.id]) * light, 1));
+}
+
+@compute @workgroup_size(64)
+fn motionUpdate(@builtin(global_invocation_id) gid: vec3u) {
+  let i = gid.x;
+  if (i >= arrayLength(&tiles) * 16u) { return; }
+  let a = address(i);
+  let history = textureLoad(indirectMap, a.xy, 0);
+  let old = history.rgb * frame.settings.y;
+  let delta = changeAt(i);
+  let weight = historyWeight(i, delta);
+  let light = max(vec3f(0.), old + (1. - weight) * delta.rgb);
+  storeLight(a, history, old, light, weight, -1.);
+}
+
 // Jacobi feedback in linear radiance. Cosine-weighted directions absorb
 // cos(theta)/pi, so the mean estimates incoming irradiance divided by pi.
 @compute @workgroup_size(64)
 fn bounce(@builtin(global_invocation_id) gid: vec3u) {
   let count = arrayLength(&tiles) * 16u;
   let i = gid.x;
-  if (i >= count) {
-    return;
-  }
+  if (i >= count) { return; }
   let a = address(i);
   let history = textureLoad(indirectMap, a.xy, 0);
   let old = history.rgb * frame.settings.y;
   let estimate = gatherActive(i, count);
   let factor = select(1., 4. / 3., frame.sweepHi.w > 0.);
+  let weight = frame.settings.x;
   // A control update gathers G(current - c * previous). Restore c times
   // the old light before blending. Signed residuals can undershoot near
   // a moving shadow, so constrain the reconstructed radiance to be nonnegative.
-  let reuse = -min(0., frame.post.w) * (1. - frame.settings.x);
-  let light = max(vec3f(0.), mix(estimate.rgb * factor, old, frame.settings.x) + old * reuse);
-  let direct = textureLoad(directMap, a.xy, 0).rgb;
-  // A complete sweep initializes variance from the two disjoint groups.
-  // During edits, propagate it using the squared change of the blended
-  // estimate. A negative alpha still means the cache has no reliable prior.
-  var noise = clamp(estimate.w * factor * factor, -1., 65504.);
-  if (noise < 0. && history.w >= 0. && frame.settings.x > 0.) {
-    let update = light - old;
-    let retained = frame.settings.x + reuse;
-    noise = min(65504., retained * history.w * sq(frame.settings.y) + .5 * dot(update, update));
-  }
-  textureStore(indirectOut, a.xy, vec4f(light, noise));
-  textureStore(outgoingOut, a.xy, vec4f(direct + reflectance(objects[a.id]) * light, 1));
+  let reuse = -min(0., frame.post.w) * (1. - weight);
+  let light = max(vec3f(0.), mix(estimate.rgb * factor, old, weight) + old * reuse);
+  storeLight(a, history, old, light, weight + reuse, estimate.w * factor * factor);
 }

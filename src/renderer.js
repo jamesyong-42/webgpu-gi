@@ -9,6 +9,7 @@ export const profiles = {
   eco: {
     density: 5,
     batches: 12,
+    motionPool: 4,
     slowSunBatches: 2,
     shadow: 1024,
     sunRadius: 0,
@@ -93,13 +94,15 @@ async function compile(device, format) {
     'inject',
     'injectChange',
     'bounce',
+    'motionEstimate',
+    'motionUpdate',
     'filterCards',
     'polished',
     'sampleGloss',
     'filterGlossX',
     'resolveGloss',
   ].forEach((name) => compute(name));
-  for (const name of ['buildLinks', 'repair', 'bounce']) {
+  for (const name of ['buildLinks', 'repair', 'bounce', 'motionEstimate']) {
     compute(name, name + 'Cosine', { PANEL_SAMPLING: false });
   }
   render('sun', 'shadowVS', null, hdr, depthState);
@@ -286,7 +289,10 @@ export class Renderer {
     this.sunActive = false;
     this.motion = 0;
     this.firstBatch = 0;
-    this.repairOrder = repairOrder(batches);
+    // Keep a small software cache in one pool. Larger caches rotate
+    // between pools, limiting how many stable links one update reads.
+    this.poolBatches = batches <= 6 ? 6 : (profile.motionPool ?? 6);
+    this.repairOrder = repairOrder(batches, this.poolBatches);
     this.interleave = false;
     this.canUseControl = false;
     this.recovering = false;
@@ -379,23 +385,29 @@ export class Renderer {
     const barriers = storage(buildBarriers(scene, atlas));
     this.shadeBindings = { ...common, 6: this.shadow, 7: this.comparison, 8: this.linear, 10: smooth };
     this.pairs = [0, 1].map((i) => {
-      const bounce = {
-        0: this.uniform,
-        1: common[1],
-        3: common[3],
-        4: tiles[4],
-        29: links,
+      const gather = {
+        ...tiles,
         8: this.linear,
-        9: direct,
         10: indirect[i],
         11: radiance[i],
+        26: panelBuffer,
+        29: links,
+      };
+      const update = {
+        ...tiles,
+        9: direct,
+        10: indirect[i],
         12: indirect[1 - i],
         13: radiance[1 - i],
-        26: panelBuffer,
       };
+      const bounce = { ...gather, ...update };
       return {
         ...injection(i),
         bounce: this.group('bounce', bounce),
+        // After repair, the queue's four words per texel can hold a
+        // signed RGB change and its squared length until the next draw.
+        motionEstimate: this.group('motionEstimate', { ...gather, 31: this.jobs }),
+        motionUpdate: this.group('motionUpdate', { ...update, 31: this.jobs }),
         // The display filter runs after bounce and replaces every active
         // texel, so its texture can temporarily carry signed differences.
         change: this.group('bounce', { ...bounce, 11: smooth }),
@@ -707,11 +719,13 @@ export class Renderer {
     const coarse = this.age < Math.min(this.solveTarget, 6) || this.active < this.batches;
     let fresh = 0.8;
     if (replace || !prior || refine) fresh = 1;
-    // A complete cache rotates among pools of stable directions. Give
-    // those samples time to average. Stay more responsive during startup
-    // or when a simultaneous light change affects the entire scene.
-    else if (moved) fresh = this.interleave && lightKey === this.lastLight ? 0.2 : 0.34;
-    else if (warm) fresh = prior === 1 ? 0.55 : 0.25;
+    // A complete cache averages different pools of stable directions.
+    // Give noisy regions time to settle. In motionUpdate, a moving shadow
+    // can increase the local response without changing the ray count.
+    else if (moved) {
+      const base = this.poolBatches === 4 ? 0.14 : 0.16;
+      fresh = this.interleave && lightKey === this.lastLight ? base : 0.34;
+    } else if (warm) fresh = prior === 1 ? 0.55 : 0.25;
     // Keep the last moving estimate while new visibility accumulates.
     // A hard cut or either final complete sweep still replaces history.
     else if (this.recovering && !forceSolve) fresh = Math.min(4, this.active + 1) / 20;
@@ -774,7 +788,7 @@ export class Renderer {
       state.glow,
       phase,
       Number(state.reflections),
-      relight ? -control : Number(pool),
+      relight ? -control : pool ? this.poolBatches : 0,
       ...(this.reprojected ? previous.projection : new Float32Array(16)),
     ]);
     this.device.queue.writeBuffer(this.uniform, 0, data);
@@ -798,7 +812,8 @@ export class Renderer {
           reflections: state.reflections,
           glow: state.glow,
         };
-    return { dirty, solve, build, refreshShadow, raster, columns, bloom, relight };
+    const adaptMotion = pool && fresh < 1;
+    return { dirty, solve, build, refreshShadow, raster, columns, bloom, relight, adaptMotion };
   }
   draw(state, options = {}) {
     const work = this.updateUniforms(state, options);
@@ -865,7 +880,10 @@ export class Renderer {
     }
     if (work.solve) {
       const pair = this.pairs[this.index];
-      compute('bounce', work.relight ? pair.change : pair.bounce);
+      if (work.adaptMotion) {
+        compute('motionEstimate', pair.motionEstimate);
+        compute('motionUpdate', pair.motionUpdate);
+      } else compute('bounce', work.relight ? pair.change : pair.bounce);
       this.index = 1 - this.index;
       this.age++;
       this.steps++;

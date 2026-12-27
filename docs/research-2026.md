@@ -136,7 +136,44 @@ We replayed the same 12 steps of object motion in Color Study at reduced density
 | 16% | 3.83 | 1.93 | 5.25 |
 | 12% | 3.77 | 1.56 | 7.33 |
 
-Mean age is the theoretical value (1 − α) / α for an uninterrupted exponential average. It describes how heavily old inputs weigh in the blend. Recursive bounces, changing visibility and the finite test length all affect the actual delay. At 20% the nominal mean age matches one rotation through the four pools. Reducing the weight to 12% saved another 0.14 percentage points of lighting error here, at the cost of more than three additional updates of mean age. We chose 20% for object motion with unchanged light. A faster move or a larger occluder could favor a different blend.
+Mean age is the theoretical value (1 − α) / α for an uninterrupted exponential average. It describes how heavily old inputs weigh in the blend. Recursive bounces, changing visibility and the finite test length all affect the actual delay. At 20% the nominal mean age matches one rotation through the four pools. Reducing the weight to 12% saved another 0.14 percentage points of lighting error here, at the cost of more than three additional updates of mean age.
+
+### Following a moving shadow
+
+The fixed weight of 20% in [this intermediate version](https://github.com/jamesyong-42/webgpu-gi/tree/f51c57d) gave an encouraging result on Color Study. A [moving shutter](validation.md#moving-shutter) exposed a problem. After twelve steps the shutter fully obscured the light. The surface still received 24.75% of its unoccluded illumination.
+
+We also tried storing the contribution of each four-ray batch. On a repair, we added the difference between the current and stored contributions to the running mean over the entire table, then updated that entry. The arithmetic resembles the estimator in [Defazio, Bach and Lacoste-Julien, Section 2, NeurIPS 2014](https://proceedings.neurips.cc/paper_files/paper/2014/file/937964195d6fb3a55cd7cc578165f058-Paper.pdf#page=2). We used radiance in place of gradients and cycled through batches deterministically. This cut the number of lookups to four. At a 20% blend, Color Study's change error fell from 2.27% to 1.48%.
+
+The shutter oscillates once every 24 steps, exactly one pass through the table. A revisited batch can see the same light it saw last cycle while the other entries describe entirely different poses. By the second cycle the table produced nearly half the open illumination both when fully closed and when fully open. We dropped this approach. It also required an extra 13.6 MiB in the Balanced Atrium.
+
+[Tatzgern et al., HPG 2024, slides 23–24](https://www.highperformancegraphics.org/slides24/hpg24_oscgi.pdf#page=23) accumulate light in surface coordinates so a camera move needs no reprojection of that field. [Schied et al., HPG 2018](https://momentsingraphics.de/HPG2018.html) adapt the blend by reevaluating a subset of samples with matched random numbers. Our moving-object path cycles through different directions. Its estimate of change contains sampling noise. We use agreement within a surface tile to decide when to reduce history.
+
+Each texel in a 4 × 4 tile computes the difference between the fresh estimate and its previous light. The shader compares the squared length of the mean difference with the mean squared length. The ratio is one for identical nonzero changes and 1/16 for an isolated outlier. The [local blend](renderer.md#diffuse-feedback) also checks whether each change aligns with the mean. A texel can replace up to 95% of its history in one step. Each texel still blends only its own light. The statistic can miss a shadow that moves across just one or two texels.
+
+We used the shutter as a stress test while tuning. Each row lists a complete configuration. The first two columns measure normalized per-texel RMS error for the fast and slow cycles. The remaining columns measure the worst endpoint of the two fast cycles as a percentage of the exact open mean. The ideal endpoints are 0% and 100%.
+
+| Motion blend | Fast error | Slow error | Closed | Reopened |
+| --- | ---: | ---: | ---: | ---: |
+| Fixed 34% | 37.45% | 21.28% | 8.13% | 91.33% |
+| Fixed 20% | 49.09% | 17.88% | 24.75% | 76.49% |
+| Tile agreement, 20–92% | 31.98% | 17.37% | 1.66% | 92.48% |
+| **Tile agreement and alignment, 16–95%** | **26.45%** | **15.51%** | 2.19% | **94.63%** |
+
+The agreement-only variant used a smooth transition from 0.25 to 0.65 for the ratio. With the additional per-texel alignment check we could start responding sooner, from 0.08 to 0.42. This configuration kept more residual light at closure than the agreement-only version. We selected it because both speeds showed lower errors across the entire cycle, and reopening recovered more of the light.
+
+### Reducing work during object motion
+
+The [two motion passes](renderer.md#diffuse-feedback) reuse the repair queue to communicate changes within a tile. Once the last visibility job has read the queue, its storage can hold four floats per texel. This let us split the variable-length gather from the tile reduction without allocating another buffer.
+
+We tested two gather widths at 48 directions per texel. Each error pair in the table gives the lighting error and the error in frame-to-frame change over the same [twelve object edits](validation.md#continuous-edits) at reduced density. The shorter gather makes the result noisier. Lowering the minimum blend from 16% to 14% compensated for some of that noise.
+
+| Scene | 24 links, 16% | 16 links, 16% | 16 links, 14% | Motion passes, 24 → 16 links |
+| --- | ---: | ---: | ---: | ---: |
+| The Atrium | 8.27% / 2.80% | 8.25% / 3.17% | 8.22% / 2.89% | 131.02 → 99.58 ms |
+| Color Study | 4.87% / 1.71% | 4.98% / 1.99% | 4.94% / 1.76% | 37.05 → 33.89 ms |
+| After Hours | 8.24% / 2.46% | 8.17% / 2.97% | 8.13% / 2.66% | 183.45 → 121.29 ms |
+
+The last column isolates the cost of gather width in two prototypes with a fixed width and a 16% minimum blend. It gives the median sum of the two pass times on SwiftShader at Performance density, over 15 alternating measurements after four warmups. We accepted the slightly higher change error in Performance. Balanced and High retain the wider gather. The released shader selects the width at runtime. See the [paired measurements](validation.md#measure-performance) for complete frames.
 
 ### When a wall comes into view
 
@@ -147,6 +184,10 @@ Spatial reuse has a related problem. A nearby point can see a different set of l
 ### Learned light transport
 
 [Xu et al., SIGGRAPH 2026](https://research.nvidia.com/labs/rtr/publication/xu2026generalizable/) use a transformer to encode scene points and attention over nearby features to answer light queries. They train on 13,900 procedural interiors. A comparison in this gallery would need to include encoding time after scene changes, weight storage and inference for every shaded point. For three small scenes we can afford to store explicit connections and validate their energy directly against [independent paths](validation.md#independent-path-tracing).
+
+[Ren et al., OctaOctree, SIGGRAPH Asia 2026](https://jieruijerry.github.io/octaoctree/) give fine spatial levels and coarse spatial levels different roles when storing directional radiance. An octahedral map at a coarse octree node can share angular detail across many nearby points. Their scene-specific representation is attractive for glossy objects in a static interior. The moving chrome sphere in After Hours changes where a reflected ray lands. Solstice traces that ray from the current surface on every shading update and looks up the diffuse field at the new hit.
+
+[Attimont, Subr and Soler, Gaussian Light Transport, SIGGRAPH Asia 2026](https://patrick-attimont.com/projects/gaussian-light-transport/) fit an explicit mixture over position, direction, normal and material parameters by minimizing the rendering equation residual. A fitted solution can be compact and quick to evaluate. For an editable gallery, the comparison would also have to include updating the fit after a light or geometry change. Solstice stores the visibility graph independently of emitted energy so a light slider can reuse that work immediately.
 
 The [Lumen comparison](lumen.md) describes the production renderer. The measurements here concern the supplied scenes and WebGPU implementation. The papers and production renderers use different scenes, hardware, representations and objectives.
 

@@ -1,12 +1,14 @@
 import { add, basis, mul, rad, sub, transform } from './math.js';
 import { ELLIPSOID, leafWord } from './geometry.js';
 
-// Each group shares a six-batch estimate of stable light in gatherMoving.
+// Each group shares an estimate of stable light in gatherMoving.
 // Visit one batch per group before visiting the next lane. Even a short
 // final group is visited exactly once per lane that it contains.
-export function repairOrder(batches) {
+export function repairOrder(batches, pool = 6) {
+  if (!Number.isInteger(pool) || pool < 1) throw Error('Invalid motion pool size');
   const order = [];
-  for (let lane = 0; lane < 6; lane++) for (let i = lane; i < batches; i += 6) order.push(i);
+  for (let lane = 0; lane < Math.min(pool, batches); lane++)
+    for (let i = lane; i < batches; i += pool) order.push(i);
   return order;
 }
 

@@ -31,9 +31,26 @@ export async function validateReuse() {
     step(0.39);
     step(0.41);
     step(0.44);
-    const repaired = (await download(r.jobs, 4))[0];
-    if (!repaired || repaired >= r.atlas.texels * 4)
-      throw Error('Expected a nonempty subset of rays for ' + scene.name);
+    // The motion passes reuse the queue storage after repair. The leading
+    // counter must survive, followed immediately by four floats per texel.
+    const queue = await download(r.jobs);
+    const stride = r.atlas.texels * 4;
+    const batch = r.repairOrder[r.firstBatch];
+    const marked = before.subarray(batch * stride, (batch + 1) * stride);
+    const expected = marked.reduce((n, link) => n + ((link >> 15) & 1), 0);
+    if (!expected || expected >= stride || queue[0] !== expected)
+      throw Error('Unexpected repair count for ' + scene.name);
+    const change = new Float32Array(queue.buffer, 4);
+    if (change.length !== stride) throw Error('Incorrect motion scratch size');
+    let nonzero = 0;
+    for (let i = 0; i < stride; i += 4) {
+      const energy = change[i] ** 2 + change[i + 1] ** 2 + change[i + 2] ** 2;
+      const stored = change[i + 3];
+      if (!Number.isFinite(energy + stored) || Math.abs(stored - energy) > 1e-6 * Math.max(1e-9, energy))
+        throw Error('Invalid motion change in ' + scene.name + ' at texel ' + i / 4);
+      if (stored > 0) nonzero++;
+    }
+    if (!nonzero) throw Error('Empty motion estimate for ' + scene.name);
     while (r.active < r.batches) step(0.44);
     const cached = await download(r.links);
     // Include both endpoints, a jump, a near-wrap and a return to rest.
@@ -80,19 +97,25 @@ export async function validateReuse() {
       different,
     };
     if (scene.id === 'cornell') {
-      // Two complete pools and a final single batch. Interrupt the first
-      // repair, then compare the next full permutation with a cold trace.
-      const odd = { ...profile, batches: 13 };
-      r.setScene(scene, odd);
-      while (r.active < r.batches) step(0);
-      for (const pose of [0.02, 0.04, 0.04, 0.04, 0.06, 0.08]) step(pose);
-      while (r.active < r.batches) step(0.08);
-      const staggered = await download(r.links);
-      r.setScene(scene, odd);
-      while (r.active < r.batches) step(0.08, true);
-      const exact = await download(r.links);
-      if (exact.some((v, i) => v !== staggered[i])) throw Error('Stale endpoint after staggered repair');
-      report[scene.id].staggered = exact.length;
+      // Interrupt a repair, then compare the next full permutation with a
+      // cold trace. Exercise both the smaller pool and a short final pool.
+      for (const [batches, motionPool] of [
+        [12, 4],
+        [13, 6],
+      ]) {
+        const settings = { ...profile, batches, motionPool };
+        r.setScene(scene, settings);
+        if (r.poolBatches !== motionPool) throw Error('Wrong motion pool size');
+        while (r.active < r.batches) step(0);
+        for (const pose of [0.02, 0.04, 0.04, 0.04, 0.06, 0.08]) step(pose);
+        while (r.active < r.batches) step(0.08);
+        const staggered = await download(r.links);
+        r.setScene(scene, settings);
+        while (r.active < r.batches) step(0.08, true);
+        const exact = await download(r.links);
+        if (exact.some((v, i) => v !== staggered[i])) throw Error('Stale endpoint after staggered repair');
+        report[scene.id]['staggered' + batches] = exact.length;
+      }
     }
   }
   r.destroy();

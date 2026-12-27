@@ -19,7 +19,7 @@ struct Frame {
   rotation: vec4f, // cosine and sine of yaw, first and past-last columns to resolve
   sweepLo: vec4f, // xyz bounds, w signed radius for capsule (+) or cylinder (-)
   sweepHi: vec4f, // xyz bounds, w number of light proposals
-  post: vec4f, // bloom, view phase, reflections, positive for motion pooling or negative control coefficient
+  post: vec4f, // bloom, view phase, reflections, motion pool size or negative control coefficient
   priorEye: vec4f, // w is zero on a cut
   priorForward: vec4f,
   priorRight: vec4f, // w stores previous jitter X
