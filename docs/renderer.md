@@ -138,6 +138,12 @@ Applying the entire correction keeps the change in panel brightness from leaking
 
 This update requires static geometry, a valid pair of fields, no sunlight, identical sky settings, an absolute emission change below 0.1 and a gain in [0.8, 1.25]. With an incomplete pair or a larger relative step, a small edit instead scales history by the clamped ratio of emission plus sky strength, then uses ordinary gathers. A switch to or from zero clears the previous lighting.
 
+### Precision of the feedback loop
+
+The panel update reuses 96% of the scaled estimate. If a driver rounds the RGB estimate down on every write to the half-precision texture, the errors accumulate. With unit gain and a constant error per write, the geometric series approaches 1 / (1 − 0.96) = 25 times that error.
+
+During a paired panel or sun update, [the shader](../src/shaders/cache.wgsl) rounds the nonnegative RGB history explicitly before writing it. For a normal half-precision value, it keeps the first ten fraction bits of the 32-bit float, choosing the even result at a tie. Below 2⁻¹⁴ it rounds to a multiple of 2⁻²⁴. Values above 65,504 saturate. The subsequent texture write receives an already representable value. This costs no extra storage or texture reads. The [driver check](validation.md#rounding-during-light-edits) tests the arithmetic and the accumulated error separately.
+
 ### Reconstructing the surface field
 
 The unfiltered estimate drives subsequent bounces. [The display filter](../src/shaders/filter.wgsl) combines four bilinear reads to implement a 3 × 3 binomial kernel on open surfaces. A thin wall can split a single card into lit and dark regions. [At setup](../src/barriers.js), rows and columns of static planar cards are clipped against static box blockers. Each texel records a rejection mask for its nine neighbors, plus two five-bit positions for cuts toward the next column and row. A diagonal is blocked if either axis-aligned route crosses a cut.

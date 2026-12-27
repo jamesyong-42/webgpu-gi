@@ -103,7 +103,8 @@ async function compile(device, format) {
     'resolveGloss',
   ].forEach((name) => compute(name));
   for (const name of ['buildLinks', 'repair', 'bounce', 'motionEstimate']) {
-    compute(name, name + 'Cosine', { PANEL_SAMPLING: false });
+    // WebGPU takes numeric pipeline constants even for a WGSL bool.
+    compute(name, name + 'Cosine', { PANEL_SAMPLING: 0 });
   }
   render('sun', 'shadowVS', null, hdr, depthState);
   render('mesh', 'cameraVS', 'geometryFS', hdr, { ...depthState, depthCompare: 'greater' });

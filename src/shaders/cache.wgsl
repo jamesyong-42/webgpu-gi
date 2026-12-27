@@ -405,6 +405,19 @@ fn historyWeight(i: u32, delta: vec4f) -> f32 {
   return mix(frame.settings.x, .05, alignment * smoothstep(.08, .42, agreement));
 }
 
+// Some drivers truncate storage texture writes toward zero. Reusing a
+// truncated RGB estimate hundreds of times can make a steady light fade.
+// Round explicitly to the nearest binary16, with ties to an even mantissa.
+fn roundFeedback(light: vec3f) -> vec3f {
+  let v = min(light, vec3f(65504.));
+  let bits = bitcast<vec3u>(v);
+  // Keep 10 of the 23 fraction bits. At a tie only an odd value rounds up.
+  let odd = (bits >> vec3u(13)) & vec3u(1);
+  let nearest = bitcast<vec3f>((bits + vec3u(0xfff) + odd) & vec3u(0xffffe000));
+  // Subnormal binary16 values have constant spacing, independent of exponent.
+  return select(nearest, round(v * 0x1p24) * 0x1p-24, v < vec3f(0x1p-14));
+}
+
 fn storeLight(a: Address, history: vec4f, old: vec3f, light: vec3f, retained: f32, variance: f32) {
   let direct = textureLoad(directMap, a.xy, 0).rgb;
   // A complete sweep initializes variance from the two disjoint groups.
@@ -415,7 +428,11 @@ fn storeLight(a: Address, history: vec4f, old: vec3f, light: vec3f, retained: f3
     let update = light - old;
     noise = min(65504., retained * history.w * sq(frame.settings.y) + .5 * dot(update, update));
   }
-  textureStore(indirectOut, a.xy, vec4f(light, noise));
+  var feedback = light;
+  if (frame.post.w < 0.) {
+    feedback = roundFeedback(light);
+  }
+  textureStore(indirectOut, a.xy, vec4f(feedback, noise));
   textureStore(outgoingOut, a.xy, vec4f(direct + reflectance(objects[a.id]) * light, 1));
 }
 

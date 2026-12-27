@@ -1,0 +1,11 @@
+{
+  "name": "solstice-native-tests",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "webgpu": "0.6.2"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

@@ -7,6 +7,7 @@
     "build": "node build.mjs",
     "test": "node --test test/*.test.js",
     "test:gpu": "node test/gpu.mjs",
+    "test:native": "node test/native/run.mjs",
     "test:stills": "node test/stills.mjs",
     "test:offline": "npm run build && node test/offline.mjs",
     "test:report": "node test/report.mjs",
