@@ -1,6 +1,6 @@
 # Solstice · WebGPU global illumination
 
-**[Open the live demo](https://jamesyong-42.github.io/webgpu-gi/)** · [Compare direct light and full GI](https://jamesyong-42.github.io/webgpu-gi/?scene=cornell&mode=compare)
+**[Open the live demo](https://jamesyong-42.github.io/webgpu-gi/)** · [Direct light and full GI](https://jamesyong-42.github.io/webgpu-gi/?scene=cornell&mode=compare) · [Compare releases and measurements](https://jamesyong-42.github.io/webgpu-gi/study/) · [Research](docs/research-2026.md)
 
 Move the sun through a sculpture court. Watch a red wall tint a white pedestal. Turn the lights down in a mirrored corridor. Solstice is a small real-time renderer built with JavaScript, WebGPU and WGSL.
 
@@ -16,6 +16,25 @@ The renderer drew each frame of this [walkthrough](docs/validation.md#record-a-w
 </details>
 
 The renderer computes diffuse light in world space. It keeps the endpoints of visibility rays separate from their radiance. A light edit can reuse the paths. A moving object changes those paths, so the renderer refits its acceleration structure and retraces only paths that could meet the sculpture along its motion. A camera orbit can reuse the entire diffuse solution, including light from objects outside the frame.
+
+In [After Hours](https://jamesyong-42.github.io/webgpu-gi/?scene=nocturne&quality=balanced), look for the soft colored reflections on the floor and the sharp reflections in the chrome sphere. The renderer aims one in four diffuse rays toward an emissive panel. At the same budget of 96 rays, this reduced the error on a [narrow test light](docs/validation.md#narrow-emitter) from 0.1264 to 0.0142 against its analytic integral.
+
+### Inspect the results
+
+The [rendering study](https://jamesyong-42.github.io/webgpu-gi/study/) works without WebGPU. Drag the divider to compare the two releases, then inspect the measurements.
+
+At the same budget of 96 rays per texel, the update reduced filtered diffuse lighting error by **47% in The Atrium, 34% in Color Study and 60% in After Hours**. The [Balanced comparison](docs/validation.md#balanced-gallery-settings) measures normalized RMS error in linear RGB against a 1,024-ray reference at 92,448 surface texels.
+
+A [second WebGPU driver](docs/validation.md#cross-driver-comparison) reproduced the gains within one percentage point in each scene. Both drivers ran in software.
+
+At 320 × 180 on SwiftShader, the median [reduction in frame time per pair](docs/validation.md#comparing-the-two-releases) in the Performance preset was **14–22% during object motion** and **10–17% during relighting**. Balanced improved motion in all three scenes, but camera orbits took 6–10% longer in two. Use the built-in benchmark to measure your GPU.
+
+- [Surface lighting](https://jamesyong-42.github.io/webgpu-gi/study/?scene=cornell#map-title) shows the light under the Color Study blocks. Switch between the raw and filtered estimates or point at a cell to read its linear RGB values.
+- [Independent path tracing](https://jamesyong-42.github.io/webgpu-gi/study/?scene=cornell&reference=dense#map-title) checks 10,895 exposed texel centers in Color Study. Against 200.8 million CPU paths, filtered error fell from 4.20% to 3.05%. A [smaller sample on the back wall](docs/validation.md#checking-every-exposed-texel-center) got slightly worse.
+- [Lighting in motion](https://jamesyong-42.github.io/webgpu-gi/study/?scene=nocturne&edit=relight#timeline-title) compares each of 12 consecutive changes to a fresh reference. Try **Change error** to see how closely each renderer follows the light as the panels brighten.
+- [Moving shutter](docs/validation.md#moving-shutter) checks the delay between blocking a light and seeing the surface go dark. The test calculates the visible part of the light at each step.
+
+Small movements of the sun reuse the previous light field and sample the [difference along the same rays](docs/renderer.md#tracking-a-moving-sun). The corridor [tracks panel brightness](docs/renderer.md#tracking-emissive-panels) separately from the faint sky. In the [matched tests](docs/validation.md#accuracy-during-edits), the diffuse solver finishes in **two more updates** after the light stops changing and 25 after the sculpture stops moving. The original renderer used 39 for each edit at the same 96-ray budget. Display sampling can continue after the light field settles.
 
 ## Run
 
@@ -68,16 +87,16 @@ Use query parameters to open a specific view, for example [Color Study with the 
 ## Rendering
 
 1. Rasterize a sun shadow map and inject direct radiance and emission into a surface atlas.
-2. Trace cosine-weighted rays through a threaded bounding volume hierarchy in a WebGPU compute pass. Each connection fits in four bytes. A GPU work queue selects paths for retracing when objects move.
-3. Iterate diffuse light transport in two alternating HDR atlases. Keep the world-space result independent of both camera and exposure.
-4. Rasterize visible surfaces into a reverse-Z depth buffer and normal/object buffer. Shade each visible pixel once, including GGX highlights, a traced reflection on polished materials and short-range contact occlusion.
-5. Integrate sunlight through haze, filter bloom and accumulate subpixel samples. When the camera moves, reuse the last image where depth agrees. Stop submitting GPU work when the image has settled.
+2. Trace rays through a threaded bounding volume hierarchy in WebGPU compute. The builder removes redundant bounding boxes, cutting box visits by [25% across three test poses](docs/validation.md#traversal). Combine cosine sampling with area-light proposals where available. Each connection fits in four bytes. A GPU work queue selects paths for retracing when objects move.
+3. Iterate diffuse light transport in two alternating HDR atlases. Compare two groups of rays to estimate noise and filter the displayed light without blurring across thin walls.
+4. Rasterize reverse-Z depth, normals and object IDs. Shade the visible surfaces and queue reflective pixels for ray tracing. Balanced and High soften the sun's shadow with distance, sample bounded GGX visible normals for rough reflections and reconstruct them using geometry and hit distance. Ray cones filter the tile grid in the chrome sphere.
+5. Integrate sunlight through haze, filter bloom and accumulate subpixel samples. Interlace sampling in space and time using Z++. When the camera moves, reuse the last image where depth agrees. Stop submitting GPU work when the image has settled.
 
-See [the implementation notes](docs/renderer.md), [validation and performance](docs/validation.md), [Lumen research](docs/lumen.md) and [other GI research](docs/gi.md).
+See [how it works](docs/renderer.md), [measured accuracy and performance](docs/validation.md), the [2026 graphics review](docs/research-2026.md), [Lumen research](docs/lumen.md) and [other GI approaches](docs/gi.md).
 
 ### Scope
 
-Solstice uses an original technique inspired by surface caching in Lumen and precomputed radiance transfer. It targets curated scenes made from analytic solids. It has no general triangle importer or hardware ray tracing dependency. Glossy reflections use one sharp secondary ray. The curved sculpture uses a smooth raster mesh and short cylinders for ray queries. Fast motion can expose noise, fine occluders can leak through coarse diffuse tiles, and highlights can alias. Performance varies by adapter.
+Solstice takes inspiration from surface caching in Lumen and precomputed radiance transfer. It targets curated scenes made from analytic solids. It has no general triangle importer or hardware ray tracing dependency. Reflections use one secondary ray. Performance mode keeps them sharp. The curved sculpture uses a smooth raster mesh and short cylinders for ray queries. Fast motion can expose noise, moving occluders can leak through coarse diffuse tiles, and highlights can alias. Performance varies by adapter.
 
 ## Verify
 
@@ -89,6 +108,7 @@ npm run test:gpu
 npm run test:stills
 npm run test:offline
 npm run test:report
+npm run test:study
 ```
 
-The browser tests use a native WebGPU canvas with SwiftShader and inspect linear irradiance before tone mapping. Run `npm run benchmark` for a small software benchmark. On a machine with a hardware adapter, use `HARDWARE=1 npm run benchmark` to request a hardware measurement. See [the benchmark guide](docs/validation.md) for details.
+The browser tests use a native WebGPU canvas with SwiftShader and inspect linear irradiance before tone mapping. Run `npm run test:quality` for a longer comparison against a 1,024-direction reference or `npm run test:paths` to reproduce the 241-point independent CPU comparison. Use `npm run benchmark` for a small software benchmark or `HARDWARE=1 npm run benchmark` to request a hardware measurement. See [the benchmark guide](docs/validation.md) for the full experiments.

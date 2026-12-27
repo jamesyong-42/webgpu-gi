@@ -1,0 +1,1063 @@
+{
+  "revisions": {
+    "baseline": "0e130c49f8b3fdcd0dc27b37654846fb9fbe9fe0",
+    "candidate": "19b519b7028824511480740bec0bcd2c4a890068"
+  },
+  "adapter": [
+    "google",
+    "swiftshader"
+  ],
+  "directionsPerTexel": 1024,
+  "sweeps": 16,
+  "method": "docs/validation.md#gallery-reference",
+  "reduced": {
+    "density": 2,
+    "shadow": 1024,
+    "receivers": 6096,
+    "activeTexels": 34112,
+    "layouts": {
+      "atrium": {
+        "id": "atrium",
+        "width": 192,
+        "height": 120,
+        "texels": 19600,
+        "rectangles": [
+          [
+            0,
+            0,
+            28,
+            40
+          ],
+          [
+            36,
+            0,
+            8,
+            40
+          ],
+          [
+            52,
+            0,
+            8,
+            40
+          ],
+          [
+            104,
+            0,
+            28,
+            16
+          ],
+          [
+            76,
+            0,
+            16,
+            32
+          ]
+        ],
+        "density": 2,
+        "shadow": 1024,
+        "samples": 1024,
+        "rounds": 16,
+        "signature": "53708d5f0dba8cce56f38032d0d860a49e727b4711d21c691c8c73054b5469b0"
+      },
+      "cornell": {
+        "id": "cornell",
+        "width": 64,
+        "height": 64,
+        "texels": 3616,
+        "rectangles": [
+          [
+            0,
+            0,
+            16,
+            16
+          ],
+          [
+            40,
+            0,
+            16,
+            12
+          ],
+          [
+            16,
+            0,
+            12,
+            16
+          ],
+          [
+            28,
+            0,
+            12,
+            16
+          ]
+        ],
+        "density": 2,
+        "shadow": 1024,
+        "samples": 1024,
+        "rounds": 16,
+        "signature": "20d9121c49e1407027970629a64e923cff3ff5321517ef3be4ff2076c1f5dbfd"
+      },
+      "nocturne": {
+        "id": "nocturne",
+        "width": 128,
+        "height": 104,
+        "texels": 10896,
+        "rectangles": [
+          [
+            0,
+            0,
+            20,
+            36
+          ],
+          [
+            20,
+            0,
+            20,
+            36
+          ],
+          [
+            40,
+            0,
+            12,
+            36
+          ],
+          [
+            52,
+            0,
+            12,
+            36
+          ],
+          [
+            64,
+            0,
+            20,
+            12
+          ]
+        ],
+        "density": 2,
+        "shadow": 1024,
+        "samples": 1024,
+        "rounds": 16,
+        "signature": "0d9abf3d9da4d56abb026c031005f141e0600e42acf0f6da66b1714aa29053a9"
+      }
+    },
+    "baseline": {
+      "cornell": {
+        "48": {
+          "first": {
+            "raw": {
+              "rmse": 0.19506168525558032,
+              "normalizedRMSE": 0.6641686707560562,
+              "relativeBias": -0.022659817800530654
+            },
+            "filtered": {
+              "rmse": 0.08145164691597369,
+              "normalizedRMSE": 0.2818576087002238,
+              "relativeBias": -0.022659817800530654
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.042561008030166964,
+              "normalizedRMSE": 0.08767493877803915,
+              "relativeBias": -0.0077896969269547
+            },
+            "filtered": {
+              "rmse": 0.01726406123485523,
+              "normalizedRMSE": 0.035869867681875015,
+              "relativeBias": -0.0077896969269547
+            }
+          },
+          "displayed": {
+            "rmse": 0.033716135289466063,
+            "normalizedRMSE": 0.0694546542516283,
+            "relativeBias": -0.007798150095522847
+          }
+        },
+        "96": {
+          "first": {
+            "raw": {
+              "rmse": 0.19506168525558032,
+              "normalizedRMSE": 0.6641686707560562,
+              "relativeBias": -0.022659817800530654
+            },
+            "filtered": {
+              "rmse": 0.08145164691597369,
+              "normalizedRMSE": 0.2818576087002238,
+              "relativeBias": -0.022659817800530654
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.03732012056630765,
+              "normalizedRMSE": 0.07687880144945963,
+              "relativeBias": -0.004528924585308445
+            },
+            "filtered": {
+              "rmse": 0.01494378709081494,
+              "normalizedRMSE": 0.031048990056373536,
+              "relativeBias": -0.004528924585308445
+            }
+          },
+          "displayed": {
+            "rmse": 0.03244824506713547,
+            "normalizedRMSE": 0.06684282237158172,
+            "relativeBias": -0.004532463754113144
+          }
+        },
+        "160": {
+          "first": {
+            "raw": {
+              "rmse": 0.19506168525558032,
+              "normalizedRMSE": 0.6641686707560562,
+              "relativeBias": -0.022659817800530654
+            },
+            "filtered": {
+              "rmse": 0.08145164691597369,
+              "normalizedRMSE": 0.2818576087002238,
+              "relativeBias": -0.022659817800530654
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.035434455308219405,
+              "normalizedRMSE": 0.072994363704433,
+              "relativeBias": -0.0072843852947699515
+            },
+            "filtered": {
+              "rmse": 0.014900953233979455,
+              "normalizedRMSE": 0.030959993339083676,
+              "relativeBias": -0.0072843852947699515
+            }
+          },
+          "displayed": {
+            "rmse": 0.032838621367910936,
+            "normalizedRMSE": 0.06764699078429005,
+            "relativeBias": -0.0072770891621571875
+          }
+        },
+        "receivers": 832
+      },
+      "nocturne": {
+        "48": {
+          "first": {
+            "raw": {
+              "rmse": 0.6166488859203533,
+              "normalizedRMSE": 0.769921292045398,
+              "relativeBias": -0.041996318875466634
+            },
+            "filtered": {
+              "rmse": 0.24152862611092865,
+              "normalizedRMSE": 0.3285233732063425,
+              "relativeBias": -0.041996318875466634
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.13366171115061018,
+              "normalizedRMSE": 0.15736987370578306,
+              "relativeBias": -0.00004232433279510655
+            },
+            "filtered": {
+              "rmse": 0.05213561031906317,
+              "normalizedRMSE": 0.06620448871001114,
+              "relativeBias": -0.00004232433279510655
+            }
+          },
+          "displayed": {
+            "rmse": 0.18362971229752914,
+            "normalizedRMSE": 0.21620091785544612,
+            "relativeBias": -0.00003926830097726167
+          }
+        },
+        "96": {
+          "first": {
+            "raw": {
+              "rmse": 0.6166488859203533,
+              "normalizedRMSE": 0.769921292045398,
+              "relativeBias": -0.041996318875466634
+            },
+            "filtered": {
+              "rmse": 0.24152862611092865,
+              "normalizedRMSE": 0.3285233732063425,
+              "relativeBias": -0.041996318875466634
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.11518421987121137,
+              "normalizedRMSE": 0.13561494894829448,
+              "relativeBias": -0.00442815524890294
+            },
+            "filtered": {
+              "rmse": 0.04634023500306286,
+              "normalizedRMSE": 0.05884522203354282,
+              "relativeBias": -0.00442815524890294
+            }
+          },
+          "displayed": {
+            "rmse": 0.1818461241325467,
+            "normalizedRMSE": 0.21410096685339633,
+            "relativeBias": -0.004426890308374249
+          }
+        },
+        "160": {
+          "first": {
+            "raw": {
+              "rmse": 0.6166488859203533,
+              "normalizedRMSE": 0.769921292045398,
+              "relativeBias": -0.041996318875466634
+            },
+            "filtered": {
+              "rmse": 0.24152862611092865,
+              "normalizedRMSE": 0.3285233732063425,
+              "relativeBias": -0.041996318875466634
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.1058448150032846,
+              "normalizedRMSE": 0.12461897297356896,
+              "relativeBias": -0.0061232593410161925
+            },
+            "filtered": {
+              "rmse": 0.04051588354137752,
+              "normalizedRMSE": 0.05144915995182031,
+              "relativeBias": -0.0061232593410161925
+            }
+          },
+          "displayed": {
+            "rmse": 0.17944524737280207,
+            "normalizedRMSE": 0.21127423607753168,
+            "relativeBias": -0.006119992865306242
+          }
+        },
+        "receivers": 2544
+      },
+      "atrium": {
+        "48": {
+          "first": {
+            "raw": {
+              "rmse": 0.14540607113725365,
+              "normalizedRMSE": 0.9240368123723167,
+              "relativeBias": 0.07552217519368604
+            },
+            "filtered": {
+              "rmse": 0.05610428885851911,
+              "normalizedRMSE": 0.3660296842322871,
+              "relativeBias": 0.07552217519368604
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.034711431545360924,
+              "normalizedRMSE": 0.1396212206466824,
+              "relativeBias": -0.007748725873665064
+            },
+            "filtered": {
+              "rmse": 0.014209338398270072,
+              "normalizedRMSE": 0.05828626199844104,
+              "relativeBias": -0.007748725873665064
+            }
+          },
+          "displayed": {
+            "rmse": 0.031947308112243465,
+            "normalizedRMSE": 0.12850297312509504,
+            "relativeBias": -0.007747013441600527
+          }
+        },
+        "96": {
+          "first": {
+            "raw": {
+              "rmse": 0.14540607113725365,
+              "normalizedRMSE": 0.9240368123723167,
+              "relativeBias": 0.07552217519368604
+            },
+            "filtered": {
+              "rmse": 0.05610428885851911,
+              "normalizedRMSE": 0.3660296842322871,
+              "relativeBias": 0.07552217519368604
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.02904707881318951,
+              "normalizedRMSE": 0.11683726137362152,
+              "relativeBias": -0.0031336156953437615
+            },
+            "filtered": {
+              "rmse": 0.011145856026393862,
+              "normalizedRMSE": 0.0457199530577995,
+              "relativeBias": -0.0031336156953437615
+            }
+          },
+          "displayed": {
+            "rmse": 0.030564190567941844,
+            "normalizedRMSE": 0.12293960246488835,
+            "relativeBias": -0.0031365145908586693
+          }
+        },
+        "160": {
+          "first": {
+            "raw": {
+              "rmse": 0.14540607113725365,
+              "normalizedRMSE": 0.9240368123723167,
+              "relativeBias": 0.07552217519368604
+            },
+            "filtered": {
+              "rmse": 0.05610428885851911,
+              "normalizedRMSE": 0.3660296842322871,
+              "relativeBias": 0.07552217519368604
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.027061655058175114,
+              "normalizedRMSE": 0.10885120963692567,
+              "relativeBias": 0.00028995278185874605
+            },
+            "filtered": {
+              "rmse": 0.010257631651001175,
+              "normalizedRMSE": 0.04207648443129098,
+              "relativeBias": 0.00028995278185874605
+            }
+          },
+          "displayed": {
+            "rmse": 0.030298068035407386,
+            "normalizedRMSE": 0.12186916684239056,
+            "relativeBias": 0.0002872345608428379
+          }
+        },
+        "receivers": 2720
+      }
+    },
+    "candidate": {
+      "cornell": {
+        "48": {
+          "first": {
+            "raw": {
+              "rmse": 0.1936275301462903,
+              "normalizedRMSE": 0.6592854929482407,
+              "relativeBias": -0.009395957561703302
+            },
+            "filtered": {
+              "rmse": 0.0746402100735144,
+              "normalizedRMSE": 0.2582871178271698,
+              "relativeBias": -0.009395957561703302
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.03644984731990919,
+              "normalizedRMSE": 0.07508605364743227,
+              "relativeBias": -0.004127433108790769
+            },
+            "filtered": {
+              "rmse": 0.01447118245138225,
+              "normalizedRMSE": 0.030067050427471785,
+              "relativeBias": -0.004127433108790769
+            }
+          },
+          "displayed": {
+            "rmse": 0.023014348948099117,
+            "normalizedRMSE": 0.0474091598960915,
+            "relativeBias": -0.004684988317407959
+          }
+        },
+        "96": {
+          "first": {
+            "raw": {
+              "rmse": 0.1936275301462903,
+              "normalizedRMSE": 0.6592854929482407,
+              "relativeBias": -0.009395957561703302
+            },
+            "filtered": {
+              "rmse": 0.0746402100735144,
+              "normalizedRMSE": 0.2582871178271698,
+              "relativeBias": -0.009395957561703302
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.026111340713021784,
+              "normalizedRMSE": 0.05378890924773346,
+              "relativeBias": -0.003311464128679713
+            },
+            "filtered": {
+              "rmse": 0.010379310772940164,
+              "normalizedRMSE": 0.02156529098163533,
+              "relativeBias": -0.003311464128679713
+            }
+          },
+          "displayed": {
+            "rmse": 0.016537849082726073,
+            "normalizedRMSE": 0.03406768243883559,
+            "relativeBias": -0.004205880146565692
+          }
+        },
+        "160": {
+          "first": {
+            "raw": {
+              "rmse": 0.1936275301462903,
+              "normalizedRMSE": 0.6592854929482407,
+              "relativeBias": -0.009395957561703302
+            },
+            "filtered": {
+              "rmse": 0.0746402100735144,
+              "normalizedRMSE": 0.2582871178271698,
+              "relativeBias": -0.009395957561703302
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.01953469115824163,
+              "normalizedRMSE": 0.040241125166320904,
+              "relativeBias": -0.002066493440688302
+            },
+            "filtered": {
+              "rmse": 0.008249636667922085,
+              "normalizedRMSE": 0.017140426674603998,
+              "relativeBias": -0.002066493440688302
+            }
+          },
+          "displayed": {
+            "rmse": 0.014233172291429128,
+            "normalizedRMSE": 0.029320088198659063,
+            "relativeBias": -0.003097698332875896
+          }
+        },
+        "receivers": 832
+      },
+      "nocturne": {
+        "48": {
+          "first": {
+            "raw": {
+              "rmse": 0.5043407402369599,
+              "normalizedRMSE": 0.629698168958544,
+              "relativeBias": -0.012189488188575069
+            },
+            "filtered": {
+              "rmse": 0.18486494865221156,
+              "normalizedRMSE": 0.2514503456453596,
+              "relativeBias": -0.012189488188575069
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.11219822650347411,
+              "normalizedRMSE": 0.13209931687144916,
+              "relativeBias": 0.0021686027262593785
+            },
+            "filtered": {
+              "rmse": 0.04272025647895074,
+              "normalizedRMSE": 0.054248386475977024,
+              "relativeBias": 0.0021686027262593785
+            }
+          },
+          "displayed": {
+            "rmse": 0.06710412252424365,
+            "normalizedRMSE": 0.07900667435626652,
+            "relativeBias": 0.0007397004335019897
+          }
+        },
+        "96": {
+          "first": {
+            "raw": {
+              "rmse": 0.5043407402369599,
+              "normalizedRMSE": 0.629698168958544,
+              "relativeBias": -0.012189488188575069
+            },
+            "filtered": {
+              "rmse": 0.18486494865221156,
+              "normalizedRMSE": 0.2514503456453596,
+              "relativeBias": -0.012189488188575069
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.07113579213333404,
+              "normalizedRMSE": 0.0837534588448407,
+              "relativeBias": 0.0027268300759145134
+            },
+            "filtered": {
+              "rmse": 0.027044892861725317,
+              "normalizedRMSE": 0.034343000746897716,
+              "relativeBias": 0.0027268300759145134
+            }
+          },
+          "displayed": {
+            "rmse": 0.04719622623230665,
+            "normalizedRMSE": 0.055567627390304866,
+            "relativeBias": 0.001120553616218304
+          }
+        },
+        "160": {
+          "first": {
+            "raw": {
+              "rmse": 0.5043407402369599,
+              "normalizedRMSE": 0.629698168958544,
+              "relativeBias": -0.012189488188575069
+            },
+            "filtered": {
+              "rmse": 0.18486494865221156,
+              "normalizedRMSE": 0.2514503456453596,
+              "relativeBias": -0.012189488188575069
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.05396595253568472,
+              "normalizedRMSE": 0.06353812966963665,
+              "relativeBias": 0.003715563303944204
+            },
+            "filtered": {
+              "rmse": 0.020810691517557753,
+              "normalizedRMSE": 0.026426490131983824,
+              "relativeBias": 0.003715563303944204
+            }
+          },
+          "displayed": {
+            "rmse": 0.03873672233269412,
+            "normalizedRMSE": 0.04560762426872636,
+            "relativeBias": 0.0014130161176248044
+          }
+        },
+        "receivers": 2544
+      },
+      "atrium": {
+        "48": {
+          "first": {
+            "raw": {
+              "rmse": 0.13930754900711803,
+              "normalizedRMSE": 0.8852814914614503,
+              "relativeBias": 0.018932350946714447
+            },
+            "filtered": {
+              "rmse": 0.051957336259898776,
+              "normalizedRMSE": 0.33897457345408893,
+              "relativeBias": 0.018932350946714447
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.03347091863506462,
+              "normalizedRMSE": 0.13463145447880775,
+              "relativeBias": 0.001943633372276137
+            },
+            "filtered": {
+              "rmse": 0.012998091606894111,
+              "normalizedRMSE": 0.05331776551759817,
+              "relativeBias": 0.001943633372276137
+            }
+          },
+          "displayed": {
+            "rmse": 0.019122131983036302,
+            "normalizedRMSE": 0.07691573899363743,
+            "relativeBias": -0.000048658963887014313
+          }
+        },
+        "96": {
+          "first": {
+            "raw": {
+              "rmse": 0.13930754900711803,
+              "normalizedRMSE": 0.8852814914614503,
+              "relativeBias": 0.018932350946714447
+            },
+            "filtered": {
+              "rmse": 0.051957336259898776,
+              "normalizedRMSE": 0.33897457345408893,
+              "relativeBias": 0.018932350946714447
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.023163992187877545,
+              "normalizedRMSE": 0.09317347975393186,
+              "relativeBias": -0.0005155615499729928
+            },
+            "filtered": {
+              "rmse": 0.009038255862791061,
+              "normalizedRMSE": 0.03707464305950529,
+              "relativeBias": -0.0005155615499729928
+            }
+          },
+          "displayed": {
+            "rmse": 0.01445328382494732,
+            "normalizedRMSE": 0.05813603876737238,
+            "relativeBias": -0.0021908553606224046
+          }
+        },
+        "160": {
+          "first": {
+            "raw": {
+              "rmse": 0.13930754900711803,
+              "normalizedRMSE": 0.8852814914614503,
+              "relativeBias": 0.018932350946714447
+            },
+            "filtered": {
+              "rmse": 0.051957336259898776,
+              "normalizedRMSE": 0.33897457345408893,
+              "relativeBias": 0.018932350946714447
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.01851447874235582,
+              "normalizedRMSE": 0.07447155033829919,
+              "relativeBias": 0.0011305966810760545
+            },
+            "filtered": {
+              "rmse": 0.007034124155125591,
+              "normalizedRMSE": 0.02885375743357114,
+              "relativeBias": 0.0011305966810760545
+            }
+          },
+          "displayed": {
+            "rmse": 0.011792494628873109,
+            "normalizedRMSE": 0.04743343680312016,
+            "relativeBias": -0.00009789476221366584
+          }
+        },
+        "receivers": 2720
+      }
+    }
+  },
+  "balanced": {
+    "density": 8,
+    "shadow": 2048,
+    "receivers": 92448,
+    "activeTexels": 263120,
+    "layouts": {
+      "atrium": {
+        "id": "atrium",
+        "width": 384,
+        "height": 396,
+        "texels": 127760,
+        "rectangles": [
+          [
+            0,
+            0,
+            112,
+            160
+          ],
+          [
+            204,
+            0,
+            28,
+            160
+          ],
+          [
+            144,
+            0,
+            32,
+            160
+          ],
+          [
+            0,
+            160,
+            112,
+            60
+          ],
+          [
+            248,
+            0,
+            60,
+            120
+          ]
+        ],
+        "density": 8,
+        "shadow": 2048,
+        "samples": 1024,
+        "rounds": 16,
+        "signature": "53708d5f0dba8cce56f38032d0d860a49e727b4711d21c691c8c73054b5469b0"
+      },
+      "cornell": {
+        "id": "cornell",
+        "width": 192,
+        "height": 176,
+        "texels": 26784,
+        "rectangles": [
+          [
+            0,
+            0,
+            64,
+            64
+          ],
+          [
+            0,
+            64,
+            64,
+            40
+          ],
+          [
+            64,
+            0,
+            40,
+            64
+          ],
+          [
+            104,
+            0,
+            40,
+            64
+          ]
+        ],
+        "density": 8,
+        "shadow": 2048,
+        "samples": 1024,
+        "rounds": 16,
+        "signature": "20d9121c49e1407027970629a64e923cff3ff5321517ef3be4ff2076c1f5dbfd"
+      },
+      "nocturne": {
+        "id": "nocturne",
+        "width": 384,
+        "height": 348,
+        "texels": 108576,
+        "rectangles": [
+          [
+            0,
+            0,
+            80,
+            144
+          ],
+          [
+            80,
+            0,
+            80,
+            144
+          ],
+          [
+            160,
+            0,
+            44,
+            144
+          ],
+          [
+            204,
+            0,
+            44,
+            144
+          ],
+          [
+            248,
+            0,
+            80,
+            44
+          ]
+        ],
+        "density": 8,
+        "shadow": 2048,
+        "samples": 1024,
+        "rounds": 16,
+        "signature": "0d9abf3d9da4d56abb026c031005f141e0600e42acf0f6da66b1714aa29053a9"
+      }
+    },
+    "baseline": {
+      "cornell": {
+        "96": {
+          "first": {
+            "raw": {
+              "rmse": 0.20614109649298,
+              "normalizedRMSE": 0.6868773106594381,
+              "relativeBias": 0.007072013047788097
+            },
+            "filtered": {
+              "rmse": 0.07893937333328534,
+              "normalizedRMSE": 0.2639518009873076,
+              "relativeBias": 0.007072013047788097
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.03985671511561402,
+              "normalizedRMSE": 0.08009193946863749,
+              "relativeBias": -0.00017235505402834412
+            },
+            "filtered": {
+              "rmse": 0.015241851803346149,
+              "normalizedRMSE": 0.030686455242945516,
+              "relativeBias": -0.00017235505402834412
+            }
+          },
+          "displayed": {
+            "rmse": 0.02038097638232271,
+            "normalizedRMSE": 0.04095550579092357,
+            "relativeBias": -0.00017190883831882112
+          }
+        },
+        "receivers": 11776
+      },
+      "nocturne": {
+        "96": {
+          "first": {
+            "raw": {
+              "rmse": 0.6165895105026317,
+              "normalizedRMSE": 0.7628971376261572,
+              "relativeBias": 0.010246537533224626
+            },
+            "filtered": {
+              "rmse": 0.23283871386842314,
+              "normalizedRMSE": 0.2922012688402208,
+              "relativeBias": 0.010246537533224626
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.11520911578608538,
+              "normalizedRMSE": 0.1345256448456017,
+              "relativeBias": -0.0009072048439113976
+            },
+            "filtered": {
+              "rmse": 0.043683442631153646,
+              "normalizedRMSE": 0.051670523785119535,
+              "relativeBias": -0.0009072048439113976
+            }
+          },
+          "displayed": {
+            "rmse": 0.0815911591944815,
+            "normalizedRMSE": 0.095271135703512,
+            "relativeBias": -0.0009077291496924997
+          }
+        },
+        "receivers": 39232
+      },
+      "atrium": {
+        "96": {
+          "first": {
+            "raw": {
+              "rmse": 0.14166173538674082,
+              "normalizedRMSE": 0.8287706985617442,
+              "relativeBias": -0.003986886110312543
+            },
+            "filtered": {
+              "rmse": 0.054555598975005636,
+              "normalizedRMSE": 0.3232179410442285,
+              "relativeBias": -0.003986886110312543
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.030459961766570624,
+              "normalizedRMSE": 0.11345732771502068,
+              "relativeBias": -0.002120384281289154
+            },
+            "filtered": {
+              "rmse": 0.011648145333155027,
+              "normalizedRMSE": 0.04371190830949818,
+              "relativeBias": -0.002120384281289154
+            }
+          },
+          "displayed": {
+            "rmse": 0.022925930570354903,
+            "normalizedRMSE": 0.08539455294875825,
+            "relativeBias": -0.002120110576427363
+          }
+        },
+        "receivers": 41440
+      }
+    },
+    "candidate": {
+      "cornell": {
+        "96": {
+          "first": {
+            "raw": {
+              "rmse": 0.20412031007234827,
+              "normalizedRMSE": 0.6801439015254283,
+              "relativeBias": 0.0037896370733942436
+            },
+            "filtered": {
+              "rmse": 0.06922304947162826,
+              "normalizedRMSE": 0.23146305584067065,
+              "relativeBias": 0.0037896370733942436
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.02899478548130314,
+              "normalizedRMSE": 0.058264927175719766,
+              "relativeBias": 0.0016734943632318255
+            },
+            "filtered": {
+              "rmse": 0.009793062024821253,
+              "normalizedRMSE": 0.019716394267138376,
+              "relativeBias": 0.0016734943632318255
+            }
+          },
+          "displayed": {
+            "rmse": 0.013380288875656914,
+            "normalizedRMSE": 0.026887647002353514,
+            "relativeBias": 0.0014364116725887523
+          }
+        },
+        "receivers": 11776
+      },
+      "nocturne": {
+        "96": {
+          "first": {
+            "raw": {
+              "rmse": 0.5006888048729573,
+              "normalizedRMSE": 0.6194948982632917,
+              "relativeBias": 0.00515941594957499
+            },
+            "filtered": {
+              "rmse": 0.1719097603588635,
+              "normalizedRMSE": 0.21573839362153663,
+              "relativeBias": 0.00515941594957499
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.07112456823326758,
+              "normalizedRMSE": 0.08304966443550228,
+              "relativeBias": 0.0004346737556623239
+            },
+            "filtered": {
+              "rmse": 0.024940380414123595,
+              "normalizedRMSE": 0.029500479856385108,
+              "relativeBias": 0.0004346737556623239
+            }
+          },
+          "displayed": {
+            "rmse": 0.0329289735135621,
+            "normalizedRMSE": 0.038450007760155884,
+            "relativeBias": 0.0003800496519470511
+          }
+        },
+        "receivers": 39232
+      },
+      "atrium": {
+        "96": {
+          "first": {
+            "raw": {
+              "rmse": 0.14290181381093892,
+              "normalizedRMSE": 0.8360255910638602,
+              "relativeBias": 0.002650511754711371
+            },
+            "filtered": {
+              "rmse": 0.0494348538402436,
+              "normalizedRMSE": 0.2928797772229804,
+              "relativeBias": 0.002650511754711371
+            }
+          },
+          "settled": {
+            "raw": {
+              "rmse": 0.024939816690988666,
+              "normalizedRMSE": 0.09289588007846729,
+              "relativeBias": 0.0001545660248299715
+            },
+            "filtered": {
+              "rmse": 0.008693390015126642,
+              "normalizedRMSE": 0.03262362001599394,
+              "relativeBias": 0.0001545660248299715
+            }
+          },
+          "displayed": {
+            "rmse": 0.012079630314682172,
+            "normalizedRMSE": 0.044994231634043695,
+            "relativeBias": -0.000624119432717484
+          }
+        },
+        "receivers": 41440
+      }
+    }
+  }
+}

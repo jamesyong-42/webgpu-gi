@@ -1,0 +1,2802 @@
+{
+  "performance": {
+    "atrium": {
+      "source": [
+        "0e130c49f8b3fdcd0dc27b37654846fb9fbe9fe0",
+        "19b519b7028824511480740bec0bcd2c4a890068"
+      ],
+      "trees": [
+        "da6e6f24dc1a5888ef9c883e3fc3b143aeecf71b",
+        "f124d863f3dca806bf8c77fae43762e5a6700c40"
+      ],
+      "id": "atrium",
+      "width": 320,
+      "height": 180,
+      "samples": 24,
+      "quality": "eco",
+      "hardware": false,
+      "adapter": [
+        "google",
+        "swiftshader"
+      ],
+      "software": true,
+      "texels": 62528,
+      "linksPerTexel": 48,
+      "shadowSize": 1024,
+      "allocatedShadowSize": [
+        1024,
+        1024
+      ],
+      "candidateMemoryBytes": {
+        "scene": 21402112,
+        "screen": 1900816,
+        "shared": 2944,
+        "total": 23305872
+      },
+      "startup": [
+        {
+          "count": 28,
+          "firstFrameMs": 2848.4,
+          "frameMs": {
+            "count": 28,
+            "median": 349.5,
+            "p95": 2352.8
+          },
+          "sumMs": 31579.5
+        },
+        {
+          "count": 24,
+          "firstFrameMs": 2567.1,
+          "frameMs": {
+            "count": 24,
+            "median": 464.2,
+            "p95": 2007.9
+          },
+          "sumMs": 26952.7
+        }
+      ],
+      "camera": {
+        "baseline": {
+          "wallMs": {
+            "count": 24,
+            "median": 275,
+            "p95": 322.1
+          },
+          "completedFramesMs": [
+            281.7,
+            274.8,
+            278.8,
+            281.6,
+            270.7,
+            280,
+            274,
+            261.9,
+            264.7,
+            265.6,
+            319.8,
+            268.5,
+            268.7,
+            322.1,
+            290.1,
+            291.2,
+            307.3,
+            265.1,
+            276.9,
+            258.8,
+            356.5,
+            275,
+            270.6,
+            318.1
+          ],
+          "passMedianMs": {
+            "geometry": 13.225,
+            "shade": 211.994,
+            "bright": 0.605,
+            "blurX": 0.469,
+            "blurY": 0.477,
+            "present": 36.815
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 24,
+            "median": 257.7,
+            "p95": 283.8
+          },
+          "completedFramesMs": [
+            245.4,
+            253.7,
+            258.9,
+            248.4,
+            246.8,
+            260.6,
+            271.5,
+            255.1,
+            248.2,
+            283.8,
+            257.7,
+            263.3,
+            245.9,
+            261.7,
+            390.7,
+            275.5,
+            251.7,
+            266.4,
+            254.5,
+            260.5,
+            252.1,
+            247.2,
+            258.3,
+            267.4
+          ],
+          "passMedianMs": {
+            "geometry": 13.892,
+            "shade": 72.355,
+            "polished": 117.805,
+            "bright": 1.307,
+            "blurX": 0.513,
+            "blurY": 0.436,
+            "present": 38.441
+          }
+        },
+        "faster": 20,
+        "pairedRatio": {
+          "count": 24,
+          "median": 0.923,
+          "p95": 1.069
+        }
+      },
+      "exposure": {
+        "baseline": {
+          "wallMs": {
+            "count": 24,
+            "median": 257,
+            "p95": 286.7
+          },
+          "completedFramesMs": [
+            270.6,
+            266,
+            262.9,
+            249.1,
+            261.5,
+            286.7,
+            240.8,
+            279.8,
+            288.9,
+            257,
+            254.6,
+            267.6,
+            266,
+            245.4,
+            273.5,
+            241,
+            253.5,
+            246.3,
+            254.1,
+            248.2,
+            257.8,
+            253.8,
+            278.4,
+            243.4
+          ],
+          "passMedianMs": {
+            "geometry": 13.765,
+            "shade": 212.338,
+            "bright": 1.298,
+            "blurX": 0.579,
+            "blurY": 0.471,
+            "present": 20.229
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 24,
+            "median": 25.7,
+            "p95": 34.2
+          },
+          "completedFramesMs": [
+            27.4,
+            25.9,
+            24.6,
+            24.6,
+            29.5,
+            39.3,
+            27.7,
+            25.8,
+            34.2,
+            25.3,
+            25.6,
+            25.1,
+            20,
+            25.1,
+            24.2,
+            21.8,
+            26.1,
+            25.7,
+            21,
+            26.8,
+            25.3,
+            29.4,
+            28.3,
+            26.5
+          ],
+          "passMedianMs": {
+            "present": 19.281
+          }
+        },
+        "faster": 24,
+        "pairedRatio": {
+          "count": 24,
+          "median": 0.101,
+          "p95": 0.118
+        }
+      },
+      "divider": {
+        "baseline": {
+          "wallMs": {
+            "count": 24,
+            "median": 251.8,
+            "p95": 267.5
+          },
+          "completedFramesMs": [
+            233.9,
+            256.7,
+            260,
+            262.5,
+            245.6,
+            258.6,
+            250.9,
+            266,
+            256.1,
+            259.1,
+            308.1,
+            250.4,
+            242.9,
+            251.8,
+            258.8,
+            247.2,
+            267.5,
+            251.1,
+            250.7,
+            242.4,
+            238,
+            256.3,
+            251.4,
+            254.6
+          ],
+          "passMedianMs": {
+            "geometry": 14.313,
+            "shade": 206.165,
+            "bright": 0.761,
+            "blurX": 0.457,
+            "blurY": 0.538,
+            "present": 18.604
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 24,
+            "median": 37.7,
+            "p95": 47.7
+          },
+          "completedFramesMs": [
+            47.7,
+            38.1,
+            37.9,
+            37.6,
+            37.5,
+            37.7,
+            36.9,
+            45.7,
+            47.9,
+            42.5,
+            35.1,
+            39.7,
+            44.3,
+            37.2,
+            39.2,
+            36.1,
+            38.7,
+            45.5,
+            36.7,
+            37.2,
+            33.5,
+            35.8,
+            36.8,
+            40.5
+          ],
+          "passMedianMs": {
+            "shade": 1.508,
+            "polished": 5.921,
+            "bright": 0.82,
+            "blurX": 1.015,
+            "blurY": 0.638,
+            "present": 19.848
+          }
+        },
+        "faster": 24,
+        "pairedRatio": {
+          "count": 24,
+          "median": 0.148,
+          "p95": 0.187
+        }
+      },
+      "relight": {
+        "baseline": {
+          "wallMs": {
+            "count": 24,
+            "median": 371.6,
+            "p95": 408.3
+          },
+          "completedFramesMs": [
+            385.7,
+            355.7,
+            371.6,
+            385.8,
+            383.7,
+            367.9,
+            374.3,
+            376.4,
+            369.4,
+            383,
+            410,
+            366.4,
+            369.1,
+            358.1,
+            376.4,
+            374,
+            368.7,
+            383.4,
+            371.1,
+            387,
+            370.6,
+            370.5,
+            408.3,
+            351.1
+          ],
+          "passMedianMs": {
+            "shadow": 14.667,
+            "inject": 13.175,
+            "bounce": 68.598,
+            "filterCards": 12.137,
+            "geometry": 15.376,
+            "shade": 213.639,
+            "bright": 0.577,
+            "blurX": 0.991,
+            "blurY": 0.522,
+            "present": 19.287
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 24,
+            "median": 341.6,
+            "p95": 361
+          },
+          "completedFramesMs": [
+            347.9,
+            341.6,
+            352.6,
+            330,
+            322.8,
+            361,
+            321.7,
+            349,
+            337.6,
+            336.9,
+            329,
+            342.2,
+            325.4,
+            345.4,
+            340.2,
+            342.7,
+            395,
+            344.1,
+            333.8,
+            349.9,
+            335.7,
+            355.9,
+            351.8,
+            323.6
+          ],
+          "passMedianMs": {
+            "shadow": 15.455,
+            "injectChange": 16.004,
+            "bounce": 51.553,
+            "filterCards": 30.92,
+            "shade": 72.234,
+            "polished": 115.052,
+            "bright": 0.565,
+            "blurX": 0.496,
+            "blurY": 0.503,
+            "present": 18.665
+          }
+        },
+        "faster": 23,
+        "pairedRatio": {
+          "count": 24,
+          "median": 0.904,
+          "p95": 0.981
+        }
+      },
+      "motion": {
+        "baseline": {
+          "wallMs": {
+            "count": 24,
+            "median": 752.4,
+            "p95": 824.8
+          },
+          "completedFramesMs": [
+            698.1,
+            790.5,
+            752.4,
+            709.7,
+            738.6,
+            824.2,
+            850.5,
+            802.1,
+            803.7,
+            803.6,
+            824.8,
+            810.6,
+            696.3,
+            705,
+            700.5,
+            767.2,
+            666.4,
+            703.8,
+            767.3,
+            776.6,
+            789.7,
+            733.8,
+            716.3,
+            698.6
+          ],
+          "passMedianMs": {
+            "shadow": 14.805,
+            "inject": 13.29,
+            "collect": 6.612,
+            "repair": 296.988,
+            "bounce": 121.444,
+            "filterCards": 12.651,
+            "geometry": 15.969,
+            "shade": 210.139,
+            "bright": 0.9,
+            "blurX": 0.539,
+            "blurY": 0.552,
+            "present": 19.651
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 24,
+            "median": 624.1,
+            "p95": 740.4
+          },
+          "completedFramesMs": [
+            625.9,
+            740.4,
+            592,
+            597,
+            632.3,
+            629.8,
+            729.6,
+            728.8,
+            710.4,
+            825,
+            622.5,
+            620.8,
+            597.9,
+            624.1,
+            617,
+            605.5,
+            604.5,
+            629.5,
+            610.2,
+            679,
+            625.8,
+            729.2,
+            609.8,
+            614.2
+          ],
+          "passMedianMs": {
+            "shadow": 15.784,
+            "inject": 13.867,
+            "collect": 7.178,
+            "repair": 227.906,
+            "motionEstimate": 63.609,
+            "motionUpdate": 21,
+            "filterCards": 30.441,
+            "geometry": 16.589,
+            "shade": 73.601,
+            "polished": 115.82,
+            "bright": 0.694,
+            "blurX": 0.65,
+            "blurY": 0.89,
+            "present": 20.908
+          }
+        },
+        "faster": 23,
+        "pairedRatio": {
+          "count": 24,
+          "median": 0.859,
+          "p95": 0.994
+        }
+      }
+    },
+    "cornell": {
+      "source": [
+        "0e130c49f8b3fdcd0dc27b37654846fb9fbe9fe0",
+        "19b519b7028824511480740bec0bcd2c4a890068"
+      ],
+      "trees": [
+        "da6e6f24dc1a5888ef9c883e3fc3b143aeecf71b",
+        "f124d863f3dca806bf8c77fae43762e5a6700c40"
+      ],
+      "id": "cornell",
+      "width": 320,
+      "height": 180,
+      "samples": 24,
+      "quality": "eco",
+      "hardware": false,
+      "adapter": [
+        "google",
+        "swiftshader"
+      ],
+      "software": true,
+      "texels": 13248,
+      "linksPerTexel": 48,
+      "shadowSize": 1024,
+      "allocatedShadowSize": [
+        1024,
+        1024
+      ],
+      "candidateMemoryBytes": {
+        "scene": 8076164,
+        "screen": 1900816,
+        "shared": 2944,
+        "total": 9979924
+      },
+      "startup": [
+        {
+          "count": 28,
+          "firstFrameMs": 1238.3,
+          "frameMs": {
+            "count": 28,
+            "median": 183.2,
+            "p95": 427.8
+          },
+          "sumMs": 8314.7
+        },
+        {
+          "count": 24,
+          "firstFrameMs": 1019.1,
+          "frameMs": {
+            "count": 24,
+            "median": 212.7,
+            "p95": 375.6
+          },
+          "sumMs": 6532.8
+        }
+      ],
+      "camera": {
+        "baseline": {
+          "wallMs": {
+            "count": 24,
+            "median": 164.3,
+            "p95": 177
+          },
+          "completedFramesMs": [
+            177.5,
+            160.5,
+            156.1,
+            175.2,
+            153.2,
+            158.3,
+            153,
+            162.3,
+            167,
+            164.3,
+            165.8,
+            172.8,
+            177,
+            167.4,
+            167.2,
+            170.6,
+            155.7,
+            169.3,
+            151.5,
+            175.2,
+            155,
+            166.4,
+            154,
+            164.3
+          ],
+          "passMedianMs": {
+            "geometry": 9.331,
+            "shade": 101.347,
+            "bright": 0.704,
+            "blurX": 0.572,
+            "blurY": 0.52,
+            "present": 38.673
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 24,
+            "median": 144.9,
+            "p95": 216.8
+          },
+          "completedFramesMs": [
+            151.3,
+            261.2,
+            134.9,
+            138.1,
+            149.7,
+            197.6,
+            143.7,
+            145.9,
+            160.8,
+            143.4,
+            140.2,
+            144.9,
+            143.8,
+            151.5,
+            139.3,
+            148.1,
+            153.3,
+            133.3,
+            216.8,
+            141.6,
+            154.6,
+            140.2,
+            159.4,
+            137
+          ],
+          "passMedianMs": {
+            "geometry": 11.586,
+            "shade": 71.179,
+            "polished": 8.966,
+            "bright": 0.926,
+            "blurX": 0.937,
+            "blurY": 0.751,
+            "present": 39.795
+          }
+        },
+        "faster": 20,
+        "pairedRatio": {
+          "count": 24,
+          "median": 0.868,
+          "p95": 1.431
+        }
+      },
+      "exposure": {
+        "baseline": {
+          "wallMs": {
+            "count": 24,
+            "median": 145.3,
+            "p95": 184.4
+          },
+          "completedFramesMs": [
+            164.6,
+            232.9,
+            126.2,
+            127.9,
+            135.1,
+            145.3,
+            143.6,
+            146.8,
+            143,
+            184.4,
+            163.2,
+            143.7,
+            133.3,
+            146.2,
+            149.1,
+            142.7,
+            156.3,
+            135.3,
+            146.2,
+            148.3,
+            138.1,
+            182,
+            169.4,
+            134.6
+          ],
+          "passMedianMs": {
+            "geometry": 11.517,
+            "shade": 98.638,
+            "bright": 1.532,
+            "blurX": 0.745,
+            "blurY": 1.372,
+            "present": 19.43
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 24,
+            "median": 26.1,
+            "p95": 32.4
+          },
+          "completedFramesMs": [
+            29.4,
+            25.7,
+            29.2,
+            24.1,
+            26.1,
+            26.1,
+            25.8,
+            20.9,
+            24.8,
+            28.7,
+            25,
+            32.4,
+            32.7,
+            27,
+            28.1,
+            25.6,
+            28,
+            24.8,
+            27.5,
+            21.7,
+            27.2,
+            28.2,
+            27.8,
+            24.1
+          ],
+          "passMedianMs": {
+            "present": 20.683
+          }
+        },
+        "faster": 24,
+        "pairedRatio": {
+          "count": 24,
+          "median": 0.179,
+          "p95": 0.231
+        }
+      },
+      "divider": {
+        "baseline": {
+          "wallMs": {
+            "count": 24,
+            "median": 145.8,
+            "p95": 166.9
+          },
+          "completedFramesMs": [
+            143,
+            145.8,
+            150.2,
+            138.3,
+            201.8,
+            137,
+            163.5,
+            133.4,
+            152.3,
+            147.6,
+            135,
+            128,
+            166.9,
+            138.3,
+            152.6,
+            151.5,
+            153.5,
+            146.9,
+            134.9,
+            133.9,
+            135.3,
+            131.3,
+            156.6,
+            161.1
+          ],
+          "passMedianMs": {
+            "geometry": 11.749,
+            "shade": 95.664,
+            "bright": 0.813,
+            "blurX": 0.585,
+            "blurY": 0.574,
+            "present": 19.996
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 24,
+            "median": 35.6,
+            "p95": 44.4
+          },
+          "completedFramesMs": [
+            33.6,
+            33.3,
+            41.5,
+            32.1,
+            44.4,
+            27.9,
+            32.7,
+            37.4,
+            35.3,
+            29.1,
+            33.5,
+            42.2,
+            46.5,
+            36.5,
+            35.6,
+            37.6,
+            42.9,
+            36,
+            32.7,
+            37.4,
+            36.4,
+            29.2,
+            29.2,
+            35.8
+          ],
+          "passMedianMs": {
+            "shade": 2.713,
+            "polished": 0.059,
+            "bright": 0.478,
+            "blurX": 0.634,
+            "blurY": 0.889,
+            "present": 19.659
+          }
+        },
+        "faster": 24,
+        "pairedRatio": {
+          "count": 24,
+          "median": 0.235,
+          "p95": 0.28
+        }
+      },
+      "relight": {
+        "baseline": {
+          "wallMs": {
+            "count": 24,
+            "median": 188.2,
+            "p95": 201.6
+          },
+          "completedFramesMs": [
+            182.6,
+            175,
+            190.9,
+            192.6,
+            260.5,
+            175.9,
+            188.2,
+            191.6,
+            178.1,
+            175.1,
+            201.6,
+            188,
+            180.7,
+            196.9,
+            172.7,
+            177.9,
+            195.3,
+            194.4,
+            192.8,
+            195.4,
+            188,
+            185.4,
+            192.6,
+            194.7
+          ],
+          "passMedianMs": {
+            "shadow": 15.565,
+            "inject": 3.617,
+            "bounce": 13.923,
+            "filterCards": 3.024,
+            "geometry": 12.844,
+            "shade": 101.914,
+            "bright": 0.562,
+            "blurX": 0.678,
+            "blurY": 0.677,
+            "present": 20.597
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 24,
+            "median": 154.8,
+            "p95": 168.5
+          },
+          "completedFramesMs": [
+            146,
+            154.8,
+            158.2,
+            150.1,
+            143.2,
+            161.7,
+            146.6,
+            161.6,
+            154.7,
+            147.5,
+            180.1,
+            160.2,
+            166.2,
+            146,
+            160,
+            144,
+            150.4,
+            159.8,
+            137.4,
+            168.5,
+            152.5,
+            156.5,
+            160.8,
+            156.1
+          ],
+          "passMedianMs": {
+            "shadow": 14.748,
+            "injectChange": 4.464,
+            "bounce": 10.598,
+            "filterCards": 6.323,
+            "shade": 71.884,
+            "polished": 9.483,
+            "bright": 1.127,
+            "blurX": 0.549,
+            "blurY": 0.481,
+            "present": 19.789
+          }
+        },
+        "faster": 24,
+        "pairedRatio": {
+          "count": 24,
+          "median": 0.829,
+          "p95": 0.92
+        }
+      },
+      "motion": {
+        "baseline": {
+          "wallMs": {
+            "count": 24,
+            "median": 248.8,
+            "p95": 263.1
+          },
+          "completedFramesMs": [
+            249.7,
+            246.5,
+            253.8,
+            244.4,
+            225.9,
+            250.4,
+            245.6,
+            253.6,
+            248.8,
+            262.7,
+            256.5,
+            254.8,
+            238.7,
+            330.4,
+            263.1,
+            256.9,
+            253.1,
+            242.2,
+            243.1,
+            247.2,
+            237.9,
+            243.7,
+            257.9,
+            247.5
+          ],
+          "passMedianMs": {
+            "shadow": 12.899,
+            "inject": 4.279,
+            "collect": 3.29,
+            "repair": 46.962,
+            "bounce": 25.393,
+            "filterCards": 3.019,
+            "geometry": 12.784,
+            "shade": 103.111,
+            "bright": 0.698,
+            "blurX": 0.457,
+            "blurY": 0.665,
+            "present": 19.255
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 24,
+            "median": 196.1,
+            "p95": 209.1
+          },
+          "completedFramesMs": [
+            191.1,
+            192.3,
+            316,
+            187.9,
+            194.2,
+            194.5,
+            190.8,
+            202.1,
+            193.9,
+            203.4,
+            199.9,
+            200.3,
+            195.2,
+            196.1,
+            209.1,
+            203.1,
+            185.3,
+            202.1,
+            195.8,
+            183.4,
+            200.8,
+            207.7,
+            197.7,
+            198.9
+          ],
+          "passMedianMs": {
+            "shadow": 12.227,
+            "inject": 4.35,
+            "collect": 1.04,
+            "repair": 16.91,
+            "motionEstimate": 12.262,
+            "motionUpdate": 5.26,
+            "filterCards": 6.494,
+            "geometry": 12.805,
+            "shade": 74.386,
+            "polished": 9.262,
+            "bright": 1.564,
+            "blurX": 0.955,
+            "blurY": 0.614,
+            "present": 21.944
+          }
+        },
+        "faster": 23,
+        "pairedRatio": {
+          "count": 24,
+          "median": 0.78,
+          "p95": 0.86
+        }
+      }
+    },
+    "nocturne": {
+      "source": [
+        "0e130c49f8b3fdcd0dc27b37654846fb9fbe9fe0",
+        "19b519b7028824511480740bec0bcd2c4a890068"
+      ],
+      "trees": [
+        "da6e6f24dc1a5888ef9c883e3fc3b143aeecf71b",
+        "f124d863f3dca806bf8c77fae43762e5a6700c40"
+      ],
+      "id": "nocturne",
+      "width": 320,
+      "height": 180,
+      "samples": 24,
+      "quality": "eco",
+      "hardware": false,
+      "adapter": [
+        "google",
+        "swiftshader"
+      ],
+      "software": true,
+      "texels": 47664,
+      "linksPerTexel": 48,
+      "shadowSize": 1024,
+      "allocatedShadowSize": [
+        1024,
+        1
+      ],
+      "candidateMemoryBytes": {
+        "scene": 13933796,
+        "screen": 1900816,
+        "shared": 2944,
+        "total": 15837556
+      },
+      "startup": [
+        {
+          "count": 28,
+          "firstFrameMs": 2086.5,
+          "frameMs": {
+            "count": 28,
+            "median": 313.9,
+            "p95": 1550
+          },
+          "sumMs": 22729.6
+        },
+        {
+          "count": 24,
+          "firstFrameMs": 2163,
+          "frameMs": {
+            "count": 24,
+            "median": 433.8,
+            "p95": 1829.4
+          },
+          "sumMs": 21920.8
+        }
+      ],
+      "camera": {
+        "baseline": {
+          "wallMs": {
+            "count": 24,
+            "median": 236.7,
+            "p95": 261
+          },
+          "completedFramesMs": [
+            236.9,
+            250.2,
+            237.3,
+            238.7,
+            351.5,
+            235.4,
+            243.1,
+            236.7,
+            234.8,
+            255.3,
+            236,
+            237.4,
+            250.2,
+            217.9,
+            234.2,
+            254.3,
+            225.6,
+            235.7,
+            218.9,
+            261,
+            214.9,
+            252.2,
+            225.6,
+            214.6
+          ],
+          "passMedianMs": {
+            "geometry": 20.663,
+            "shade": 168.554,
+            "bright": 0.522,
+            "blurX": 0.578,
+            "blurY": 0.635,
+            "present": 37.599
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 24,
+            "median": 224.7,
+            "p95": 247.3
+          },
+          "completedFramesMs": [
+            217.5,
+            233.6,
+            225.7,
+            245.9,
+            229.3,
+            247.3,
+            221.4,
+            252.5,
+            229.2,
+            233.7,
+            235.7,
+            224.7,
+            229.4,
+            216.7,
+            226.7,
+            219.4,
+            210.3,
+            200.6,
+            210.3,
+            233.9,
+            205.9,
+            207.8,
+            200.6,
+            203.7
+          ],
+          "passMedianMs": {
+            "geometry": 19.88,
+            "shade": 69.478,
+            "polished": 85.686,
+            "bright": 0.842,
+            "blurX": 0.534,
+            "blurY": 0.53,
+            "present": 36.994
+          }
+        },
+        "faster": 21,
+        "pairedRatio": {
+          "count": 24,
+          "median": 0.934,
+          "p95": 1.051
+        }
+      },
+      "exposure": {
+        "baseline": {
+          "wallMs": {
+            "count": 24,
+            "median": 226.1,
+            "p95": 244.2
+          },
+          "completedFramesMs": [
+            226.1,
+            215.5,
+            222.1,
+            227.5,
+            225.1,
+            235.3,
+            228.6,
+            244.2,
+            237.5,
+            189.4,
+            232.8,
+            212.7,
+            234.1,
+            246,
+            216.7,
+            232.7,
+            225.2,
+            212.7,
+            215,
+            234.1,
+            207.7,
+            226.1,
+            213.6,
+            236.9
+          ],
+          "passMedianMs": {
+            "geometry": 19.517,
+            "shade": 172.975,
+            "bright": 0.657,
+            "blurX": 0.626,
+            "blurY": 0.653,
+            "present": 18.426
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 24,
+            "median": 26.2,
+            "p95": 41.9
+          },
+          "completedFramesMs": [
+            26.2,
+            28.7,
+            27.1,
+            29.1,
+            26.3,
+            27.7,
+            39.2,
+            41.9,
+            23.2,
+            19.8,
+            22.6,
+            26.2,
+            26.2,
+            90.4,
+            27.1,
+            21.9,
+            25.1,
+            21.9,
+            22.6,
+            27.2,
+            28.5,
+            26,
+            23.5,
+            31.2
+          ],
+          "passMedianMs": {
+            "present": 19.057
+          }
+        },
+        "faster": 24,
+        "pairedRatio": {
+          "count": 24,
+          "median": 0.116,
+          "p95": 0.172
+        }
+      },
+      "divider": {
+        "baseline": {
+          "wallMs": {
+            "count": 24,
+            "median": 225.9,
+            "p95": 255.2
+          },
+          "completedFramesMs": [
+            229.1,
+            204.2,
+            237.9,
+            226.1,
+            221,
+            220.7,
+            225.9,
+            219.6,
+            211,
+            222.3,
+            233.9,
+            232,
+            213.9,
+            221.8,
+            238.8,
+            302.3,
+            222.4,
+            219.1,
+            233.6,
+            230,
+            240.4,
+            255.2,
+            217.9,
+            229.2
+          ],
+          "passMedianMs": {
+            "geometry": 20.72,
+            "shade": 175.169,
+            "bright": 0.537,
+            "blurX": 0.471,
+            "blurY": 0.561,
+            "present": 18.74
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 24,
+            "median": 34.8,
+            "p95": 43.6
+          },
+          "completedFramesMs": [
+            38.7,
+            39.5,
+            34.8,
+            32.9,
+            34.3,
+            41.6,
+            43.6,
+            34.2,
+            44.1,
+            36,
+            28.1,
+            34.8,
+            40.4,
+            32.9,
+            37.7,
+            34.8,
+            28.8,
+            38.8,
+            37.2,
+            37.8,
+            34.5,
+            33.1,
+            32.2,
+            30.7
+          ],
+          "passMedianMs": {
+            "shade": 1.056,
+            "polished": 4.818,
+            "bright": 0.619,
+            "blurX": 0.544,
+            "blurY": 0.494,
+            "present": 19.8
+          }
+        },
+        "faster": 24,
+        "pairedRatio": {
+          "count": 24,
+          "median": 0.155,
+          "p95": 0.193
+        }
+      },
+      "relight": {
+        "baseline": {
+          "wallMs": {
+            "count": 24,
+            "median": 326.4,
+            "p95": 352.7
+          },
+          "completedFramesMs": [
+            305.9,
+            341.8,
+            313,
+            321.5,
+            352.7,
+            319.9,
+            303.3,
+            391.8,
+            327.3,
+            334.3,
+            330,
+            330.2,
+            331.7,
+            324.3,
+            332,
+            329.3,
+            334.6,
+            326.4,
+            326.4,
+            312.6,
+            316.7,
+            321.7,
+            323.1,
+            334.2
+          ],
+          "passMedianMs": {
+            "shadow": 22.006,
+            "inject": 11.249,
+            "bounce": 50.123,
+            "filterCards": 9.595,
+            "geometry": 22.314,
+            "shade": 177.073,
+            "bright": 0.673,
+            "blurX": 0.591,
+            "blurY": 0.444,
+            "present": 19.3
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 24,
+            "median": 285.8,
+            "p95": 323.3
+          },
+          "completedFramesMs": [
+            294.1,
+            276.4,
+            285.8,
+            277.9,
+            271.7,
+            286.2,
+            372.8,
+            323.3,
+            276.7,
+            290.1,
+            290.7,
+            280.4,
+            282,
+            283.4,
+            282.1,
+            285.7,
+            295.9,
+            291.5,
+            287.6,
+            290.5,
+            284.9,
+            282.8,
+            303,
+            286.5
+          ],
+          "passMedianMs": {
+            "injectChange": 11.483,
+            "bounce": 55.931,
+            "filterCards": 20.522,
+            "shade": 73.439,
+            "polished": 91.204,
+            "bright": 0.784,
+            "blurX": 0.588,
+            "blurY": 0.513,
+            "present": 19.007
+          }
+        },
+        "faster": 23,
+        "pairedRatio": {
+          "count": 24,
+          "median": 0.874,
+          "p95": 0.961
+        }
+      },
+      "motion": {
+        "baseline": {
+          "wallMs": {
+            "count": 24,
+            "median": 595,
+            "p95": 674
+          },
+          "completedFramesMs": [
+            591.6,
+            612.8,
+            568.3,
+            596.4,
+            593.5,
+            621.7,
+            590.5,
+            603.7,
+            577.7,
+            672.4,
+            574.4,
+            595.6,
+            596.3,
+            591.8,
+            596.3,
+            674,
+            595,
+            694.8,
+            591.1,
+            606.4,
+            576.2,
+            592.9,
+            594.7,
+            602.5
+          ],
+          "passMedianMs": {
+            "shadow": 21.63,
+            "inject": 10.274,
+            "collect": 5.456,
+            "repair": 223.313,
+            "bounce": 94.075,
+            "filterCards": 9.507,
+            "geometry": 22.762,
+            "shade": 170.592,
+            "bright": 0.719,
+            "blurX": 0.478,
+            "blurY": 0.517,
+            "present": 18.795
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 24,
+            "median": 465.5,
+            "p95": 515.4
+          },
+          "completedFramesMs": [
+            457.6,
+            548.7,
+            469.8,
+            475.3,
+            462.7,
+            465.5,
+            482.9,
+            454.9,
+            463.4,
+            469,
+            465.7,
+            443.1,
+            452,
+            438.6,
+            490.8,
+            460.5,
+            483,
+            515.4,
+            464.3,
+            479.1,
+            460.5,
+            466.9,
+            497.9,
+            462.1
+          ],
+          "passMedianMs": {
+            "inject": 8.631,
+            "collect": 6.153,
+            "repair": 124.649,
+            "motionEstimate": 76.277,
+            "motionUpdate": 14.946,
+            "filterCards": 22.623,
+            "geometry": 22.986,
+            "shade": 68.692,
+            "polished": 88.823,
+            "bright": 0.858,
+            "blurX": 0.5,
+            "blurY": 0.52,
+            "present": 19.068
+          }
+        },
+        "faster": 24,
+        "pairedRatio": {
+          "count": 24,
+          "median": 0.785,
+          "p95": 0.837
+        }
+      }
+    }
+  },
+  "balanced": {
+    "atrium": {
+      "source": [
+        "0e130c49f8b3fdcd0dc27b37654846fb9fbe9fe0",
+        "19b519b7028824511480740bec0bcd2c4a890068"
+      ],
+      "trees": [
+        "da6e6f24dc1a5888ef9c883e3fc3b143aeecf71b",
+        "f124d863f3dca806bf8c77fae43762e5a6700c40"
+      ],
+      "id": "atrium",
+      "width": 320,
+      "height": 180,
+      "samples": 12,
+      "quality": "balanced",
+      "hardware": false,
+      "adapter": [
+        "google",
+        "swiftshader"
+      ],
+      "software": true,
+      "texels": 127760,
+      "linksPerTexel": 96,
+      "shadowSize": 2048,
+      "allocatedShadowSize": [
+        2048,
+        2048
+      ],
+      "candidateMemoryBytes": {
+        "scene": 76328400,
+        "screen": 2361616,
+        "shared": 2944,
+        "total": 78692960
+      },
+      "startup": [
+        {
+          "count": 40,
+          "firstFrameMs": 5057.1,
+          "frameMs": {
+            "count": 40,
+            "median": 3938.3,
+            "p95": 4705.5
+          },
+          "sumMs": 107961.7
+        },
+        {
+          "count": 32,
+          "firstFrameMs": 4634.7,
+          "frameMs": {
+            "count": 32,
+            "median": 3654.5,
+            "p95": 4316.4
+          },
+          "sumMs": 94658
+        }
+      ],
+      "camera": {
+        "baseline": {
+          "wallMs": {
+            "count": 12,
+            "median": 303.3,
+            "p95": 364.3
+          },
+          "completedFramesMs": [
+            300.8,
+            293.4,
+            310.6,
+            307.4,
+            300.2,
+            303.3,
+            297.5,
+            364.3,
+            317.9,
+            349.5,
+            290.6,
+            303.8
+          ],
+          "passMedianMs": {
+            "geometry": 14.4,
+            "shade": 220.956,
+            "bright": 0.844,
+            "blurX": 0.549,
+            "blurY": 0.652,
+            "present": 62.28
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 12,
+            "median": 337.1,
+            "p95": 459
+          },
+          "completedFramesMs": [
+            335.9,
+            342.2,
+            340.1,
+            321.3,
+            329,
+            336.2,
+            348,
+            337.1,
+            342.5,
+            459,
+            353.2,
+            334.3
+          ],
+          "passMedianMs": {
+            "geometry": 14.004,
+            "shade": 83.728,
+            "sampleGloss": 57.866,
+            "filterGlossX": 4.828,
+            "resolveGloss": 92.732,
+            "bright": 1.016,
+            "blurX": 0.584,
+            "blurY": 1.502,
+            "present": 68.48
+          }
+        },
+        "faster": 1,
+        "pairedRatio": {
+          "count": 12,
+          "median": 1.1,
+          "p95": 1.313
+        }
+      },
+      "exposure": {
+        "baseline": {
+          "wallMs": {
+            "count": 12,
+            "median": 282.7,
+            "p95": 293.6
+          },
+          "completedFramesMs": [
+            280.3,
+            283.6,
+            280,
+            291,
+            267.1,
+            279.9,
+            282.7,
+            289,
+            287.2,
+            293.6,
+            285.3,
+            277.7
+          ],
+          "passMedianMs": {
+            "geometry": 15.291,
+            "shade": 215.563,
+            "bright": 0.623,
+            "blurX": 0.571,
+            "blurY": 0.449,
+            "present": 40.973
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 12,
+            "median": 47.3,
+            "p95": 62.4
+          },
+          "completedFramesMs": [
+            50.1,
+            52.9,
+            62.4,
+            44.5,
+            43.1,
+            58.1,
+            47.3,
+            41.7,
+            40.7,
+            47.8,
+            44.8,
+            52.5
+          ],
+          "passMedianMs": {
+            "present": 41.562
+          }
+        },
+        "faster": 12,
+        "pairedRatio": {
+          "count": 12,
+          "median": 0.163,
+          "p95": 0.223
+        }
+      },
+      "divider": {
+        "baseline": {
+          "wallMs": {
+            "count": 12,
+            "median": 279,
+            "p95": 297
+          },
+          "completedFramesMs": [
+            294.7,
+            275,
+            277.8,
+            290.6,
+            279,
+            284.6,
+            297,
+            275.7,
+            271.5,
+            276.7,
+            279.7,
+            291.9
+          ],
+          "passMedianMs": {
+            "geometry": 14.113,
+            "shade": 209.7,
+            "bright": 0.586,
+            "blurX": 0.584,
+            "blurY": 0.772,
+            "present": 48.205
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 12,
+            "median": 81.6,
+            "p95": 91.9
+          },
+          "completedFramesMs": [
+            84.4,
+            81.6,
+            91.9,
+            84,
+            90.7,
+            82.4,
+            80.9,
+            69.6,
+            62.8,
+            85.7,
+            68.8,
+            73.8
+          ],
+          "passMedianMs": {
+            "shade": 6.898,
+            "sampleGloss": 8.727,
+            "filterGlossX": 0.657,
+            "resolveGloss": 8.586,
+            "bright": 0.508,
+            "blurX": 0.494,
+            "blurY": 0.914,
+            "present": 40.806
+          }
+        },
+        "faster": 12,
+        "pairedRatio": {
+          "count": 12,
+          "median": 0.286,
+          "p95": 0.331
+        }
+      },
+      "relight": {
+        "baseline": {
+          "wallMs": {
+            "count": 12,
+            "median": 536,
+            "p95": 680.6
+          },
+          "completedFramesMs": [
+            520.9,
+            531.7,
+            540.3,
+            536,
+            543.1,
+            497.6,
+            504.1,
+            586.8,
+            680.6,
+            577.2,
+            558.7,
+            529.3
+          ],
+          "passMedianMs": {
+            "shadow": 33.201,
+            "inject": 29.964,
+            "bounce": 155.338,
+            "filterCards": 25.445,
+            "geometry": 13.613,
+            "shade": 218.829,
+            "bright": 0.541,
+            "blurX": 0.597,
+            "blurY": 0.616,
+            "present": 41.323
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 12,
+            "median": 592.6,
+            "p95": 799.6
+          },
+          "completedFramesMs": [
+            573.6,
+            610.4,
+            625.4,
+            573.7,
+            572.1,
+            570.6,
+            673.1,
+            799.6,
+            592.6,
+            594.5,
+            601.2,
+            571.9
+          ],
+          "passMedianMs": {
+            "shadow": 33.812,
+            "injectChange": 36.936,
+            "bounce": 156.654,
+            "filterCards": 60.93,
+            "shade": 85.013,
+            "sampleGloss": 62.032,
+            "filterGlossX": 6.613,
+            "resolveGloss": 93.79,
+            "bright": 0.617,
+            "blurX": 0.568,
+            "blurY": 0.599,
+            "present": 41.902
+          }
+        },
+        "faster": 1,
+        "pairedRatio": {
+          "count": 12,
+          "median": 1.08,
+          "p95": 1.363
+        }
+      },
+      "motion": {
+        "baseline": {
+          "wallMs": {
+            "count": 12,
+            "median": 1200.7,
+            "p95": 1493.7
+          },
+          "completedFramesMs": [
+            1493.7,
+            1239.5,
+            1172.6,
+            1133.2,
+            1111.4,
+            1156.1,
+            1204.1,
+            1231.8,
+            1200.7,
+            1346,
+            1174.3,
+            1211.2
+          ],
+          "passMedianMs": {
+            "shadow": 31.127,
+            "inject": 30.066,
+            "collect": 12.708,
+            "repair": 529.577,
+            "bounce": 265.12,
+            "filterCards": 25.312,
+            "geometry": 15.247,
+            "shade": 210.136,
+            "bright": 1.169,
+            "blurX": 0.48,
+            "blurY": 0.903,
+            "present": 44.034
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 12,
+            "median": 1093,
+            "p95": 1264
+          },
+          "completedFramesMs": [
+            1264,
+            1170.4,
+            1079,
+            1078,
+            958.5,
+            1050.8,
+            1142,
+            1086.1,
+            1119.3,
+            1097.8,
+            1093,
+            1096.3
+          ],
+          "passMedianMs": {
+            "shadow": 32.443,
+            "inject": 28.025,
+            "collect": 16.135,
+            "repair": 404.064,
+            "motionEstimate": 191.935,
+            "motionUpdate": 41.613,
+            "filterCards": 59.878,
+            "geometry": 14.703,
+            "shade": 85.133,
+            "sampleGloss": 49.821,
+            "filterGlossX": 3.856,
+            "resolveGloss": 91.962,
+            "bright": 0.551,
+            "blurX": 0.525,
+            "blurY": 0.527,
+            "present": 39.661
+          }
+        },
+        "faster": 12,
+        "pairedRatio": {
+          "count": 12,
+          "median": 0.909,
+          "p95": 0.951
+        }
+      }
+    },
+    "cornell": {
+      "source": [
+        "0e130c49f8b3fdcd0dc27b37654846fb9fbe9fe0",
+        "19b519b7028824511480740bec0bcd2c4a890068"
+      ],
+      "trees": [
+        "da6e6f24dc1a5888ef9c883e3fc3b143aeecf71b",
+        "f124d863f3dca806bf8c77fae43762e5a6700c40"
+      ],
+      "id": "cornell",
+      "width": 320,
+      "height": 180,
+      "samples": 12,
+      "quality": "balanced",
+      "hardware": false,
+      "adapter": [
+        "google",
+        "swiftshader"
+      ],
+      "software": true,
+      "texels": 26784,
+      "linksPerTexel": 96,
+      "shadowSize": 2048,
+      "allocatedShadowSize": [
+        2048,
+        2048
+      ],
+      "candidateMemoryBytes": {
+        "scene": 29535844,
+        "screen": 1900816,
+        "shared": 2944,
+        "total": 31439604
+      },
+      "startup": [
+        {
+          "count": 40,
+          "firstFrameMs": 1581,
+          "frameMs": {
+            "count": 40,
+            "median": 632.7,
+            "p95": 841.2
+          },
+          "sumMs": 21491.5
+        },
+        {
+          "count": 32,
+          "firstFrameMs": 1308,
+          "frameMs": {
+            "count": 32,
+            "median": 601.8,
+            "p95": 1076.1
+          },
+          "sumMs": 18184.2
+        }
+      ],
+      "camera": {
+        "baseline": {
+          "wallMs": {
+            "count": 12,
+            "median": 164.9,
+            "p95": 175.9
+          },
+          "completedFramesMs": [
+            175.9,
+            160,
+            165.7,
+            154.8,
+            166.8,
+            164.4,
+            155.6,
+            172.1,
+            164.9,
+            151,
+            172.8,
+            171.2
+          ],
+          "passMedianMs": {
+            "geometry": 11.091,
+            "shade": 101.158,
+            "bright": 0.563,
+            "blurX": 0.59,
+            "blurY": 0.508,
+            "present": 34.914
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 12,
+            "median": 157.9,
+            "p95": 168.4
+          },
+          "completedFramesMs": [
+            166.4,
+            156.2,
+            157.9,
+            167.9,
+            143.2,
+            168.4,
+            155.8,
+            160.4,
+            139.3,
+            163,
+            163.1,
+            149
+          ],
+          "passMedianMs": {
+            "geometry": 12.032,
+            "shade": 80.448,
+            "polished": 9.793,
+            "bright": 1.049,
+            "blurX": 0.54,
+            "blurY": 0.867,
+            "present": 38.311
+          }
+        },
+        "faster": 8,
+        "pairedRatio": {
+          "count": 12,
+          "median": 0.946,
+          "p95": 1.085
+        }
+      },
+      "exposure": {
+        "baseline": {
+          "wallMs": {
+            "count": 12,
+            "median": 142.3,
+            "p95": 154.5
+          },
+          "completedFramesMs": [
+            136.3,
+            142.3,
+            149.2,
+            150,
+            154.4,
+            141.2,
+            143.7,
+            154.5,
+            137.5,
+            132.2,
+            143.7,
+            137.6
+          ],
+          "passMedianMs": {
+            "geometry": 10.884,
+            "shade": 96.912,
+            "bright": 0.68,
+            "blurX": 0.755,
+            "blurY": 0.519,
+            "present": 19.156
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 12,
+            "median": 24.2,
+            "p95": 34.2
+          },
+          "completedFramesMs": [
+            34.2,
+            24.2,
+            20.5,
+            26.3,
+            30.7,
+            23.7,
+            20.6,
+            22.8,
+            25.8,
+            33.6,
+            32.5,
+            23.2
+          ],
+          "passMedianMs": {
+            "present": 20.865
+          }
+        },
+        "faster": 12,
+        "pairedRatio": {
+          "count": 12,
+          "median": 0.17,
+          "p95": 0.254
+        }
+      },
+      "divider": {
+        "baseline": {
+          "wallMs": {
+            "count": 12,
+            "median": 140.8,
+            "p95": 164.4
+          },
+          "completedFramesMs": [
+            132.6,
+            134.5,
+            152.4,
+            146.7,
+            148.6,
+            131.1,
+            164.4,
+            140.8,
+            143.1,
+            136.5,
+            146.1,
+            126.8
+          ],
+          "passMedianMs": {
+            "geometry": 9.911,
+            "shade": 99.189,
+            "bright": 0.63,
+            "blurX": 0.436,
+            "blurY": 0.424,
+            "present": 19.151
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 12,
+            "median": 35.7,
+            "p95": 40.4
+          },
+          "completedFramesMs": [
+            39.4,
+            36.2,
+            30.4,
+            30.5,
+            36,
+            40.4,
+            35.7,
+            35.3,
+            35.4,
+            38.9,
+            36,
+            29.7
+          ],
+          "passMedianMs": {
+            "shade": 2.223,
+            "polished": 0.098,
+            "bright": 0.606,
+            "blurX": 0.515,
+            "blurY": 1.293,
+            "present": 20.361
+          }
+        },
+        "faster": 12,
+        "pairedRatio": {
+          "count": 12,
+          "median": 0.246,
+          "p95": 0.308
+        }
+      },
+      "relight": {
+        "baseline": {
+          "wallMs": {
+            "count": 12,
+            "median": 219.7,
+            "p95": 259.5
+          },
+          "completedFramesMs": [
+            218.2,
+            231.6,
+            259.5,
+            240.7,
+            215.4,
+            219.7,
+            217.8,
+            217.3,
+            235,
+            229.7,
+            216.8,
+            220.2
+          ],
+          "passMedianMs": {
+            "shadow": 29.62,
+            "inject": 6.708,
+            "bounce": 28.569,
+            "filterCards": 5.595,
+            "geometry": 11.089,
+            "shade": 104.237,
+            "bright": 1.041,
+            "blurX": 0.557,
+            "blurY": 0.47,
+            "present": 18.982
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 12,
+            "median": 205.2,
+            "p95": 221.9
+          },
+          "completedFramesMs": [
+            202.9,
+            198.6,
+            213.8,
+            208.3,
+            204.9,
+            205.2,
+            209.2,
+            206.9,
+            203.4,
+            204,
+            221.9,
+            217.7
+          ],
+          "passMedianMs": {
+            "shadow": 28.391,
+            "injectChange": 7.768,
+            "bounce": 25.583,
+            "filterCards": 12.226,
+            "shade": 85.063,
+            "polished": 9.025,
+            "bright": 0.544,
+            "blurX": 0.735,
+            "blurY": 0.696,
+            "present": 21.051
+          }
+        },
+        "faster": 11,
+        "pairedRatio": {
+          "count": 12,
+          "median": 0.93,
+          "p95": 1.024
+        }
+      },
+      "motion": {
+        "baseline": {
+          "wallMs": {
+            "count": 12,
+            "median": 370,
+            "p95": 462.5
+          },
+          "completedFramesMs": [
+            373.2,
+            357.5,
+            372.2,
+            363.6,
+            370,
+            353.4,
+            375.4,
+            379.1,
+            347,
+            344.5,
+            462.5,
+            396
+          ],
+          "passMedianMs": {
+            "shadow": 29.635,
+            "inject": 6.754,
+            "collect": 2.853,
+            "repair": 100.079,
+            "bounce": 57.711,
+            "filterCards": 5.989,
+            "geometry": 12.57,
+            "shade": 111.19,
+            "bright": 0.746,
+            "blurX": 0.486,
+            "blurY": 0.736,
+            "present": 21.735
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 12,
+            "median": 293,
+            "p95": 463.2
+          },
+          "completedFramesMs": [
+            293,
+            278.1,
+            304.6,
+            296.9,
+            463.2,
+            292.5,
+            304.8,
+            290,
+            291.3,
+            285.2,
+            372.5,
+            318
+          ],
+          "passMedianMs": {
+            "shadow": 27.768,
+            "inject": 7.559,
+            "collect": 3.548,
+            "repair": 35.222,
+            "motionEstimate": 39.981,
+            "motionUpdate": 9.827,
+            "filterCards": 13.314,
+            "geometry": 13.519,
+            "shade": 88.851,
+            "polished": 11.265,
+            "bright": 1.002,
+            "blurX": 0.589,
+            "blurY": 0.808,
+            "present": 20.833
+          }
+        },
+        "faster": 11,
+        "pairedRatio": {
+          "count": 12,
+          "median": 0.812,
+          "p95": 1.252
+        }
+      }
+    },
+    "nocturne": {
+      "source": [
+        "0e130c49f8b3fdcd0dc27b37654846fb9fbe9fe0",
+        "19b519b7028824511480740bec0bcd2c4a890068"
+      ],
+      "trees": [
+        "da6e6f24dc1a5888ef9c883e3fc3b143aeecf71b",
+        "f124d863f3dca806bf8c77fae43762e5a6700c40"
+      ],
+      "id": "nocturne",
+      "width": 320,
+      "height": 180,
+      "samples": 12,
+      "quality": "balanced",
+      "hardware": false,
+      "adapter": [
+        "google",
+        "swiftshader"
+      ],
+      "software": true,
+      "texels": 108576,
+      "linksPerTexel": 96,
+      "shadowSize": 2048,
+      "allocatedShadowSize": [
+        2048,
+        1
+      ],
+      "candidateMemoryBytes": {
+        "scene": 51767404,
+        "screen": 2361616,
+        "shared": 2944,
+        "total": 54131964
+      },
+      "startup": [
+        {
+          "count": 40,
+          "firstFrameMs": 4040.3,
+          "frameMs": {
+            "count": 40,
+            "median": 2896.4,
+            "p95": 3439
+          },
+          "sumMs": 79990.2
+        },
+        {
+          "count": 32,
+          "firstFrameMs": 4098.5,
+          "frameMs": {
+            "count": 32,
+            "median": 3131.3,
+            "p95": 4098.5
+          },
+          "sumMs": 85097.5
+        }
+      ],
+      "camera": {
+        "baseline": {
+          "wallMs": {
+            "count": 12,
+            "median": 243.7,
+            "p95": 260.3
+          },
+          "completedFramesMs": [
+            243.7,
+            242.7,
+            234,
+            245.7,
+            240.6,
+            252.1,
+            242.6,
+            260.2,
+            247.6,
+            239.3,
+            254.2,
+            260.3
+          ],
+          "passMedianMs": {
+            "geometry": 22.25,
+            "shade": 171.554,
+            "bright": 1.535,
+            "blurX": 0.475,
+            "blurY": 0.542,
+            "present": 37.783
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 12,
+            "median": 262.9,
+            "p95": 279.9
+          },
+          "completedFramesMs": [
+            250.4,
+            257.9,
+            257.1,
+            268.1,
+            266.3,
+            262.9,
+            267.8,
+            279.9,
+            255.7,
+            273,
+            268,
+            258.1
+          ],
+          "passMedianMs": {
+            "geometry": 20.162,
+            "shade": 66.296,
+            "sampleGloss": 55.45,
+            "filterGlossX": 7.686,
+            "resolveGloss": 57.152,
+            "bright": 0.746,
+            "blurX": 0.537,
+            "blurY": 1.147,
+            "present": 36.783
+          }
+        },
+        "faster": 1,
+        "pairedRatio": {
+          "count": 12,
+          "median": 1.063,
+          "p95": 1.141
+        }
+      },
+      "exposure": {
+        "baseline": {
+          "wallMs": {
+            "count": 12,
+            "median": 229,
+            "p95": 387.8
+          },
+          "completedFramesMs": [
+            227.7,
+            220.9,
+            265.8,
+            278.6,
+            229,
+            272.4,
+            387.8,
+            253.6,
+            221.2,
+            226.1,
+            242.4,
+            222.1
+          ],
+          "passMedianMs": {
+            "geometry": 22.581,
+            "shade": 176.992,
+            "bright": 0.539,
+            "blurX": 1.214,
+            "blurY": 0.77,
+            "present": 18.74
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 12,
+            "median": 27.8,
+            "p95": 66.1
+          },
+          "completedFramesMs": [
+            30.7,
+            66.1,
+            23.7,
+            32,
+            21.6,
+            29.8,
+            20.4,
+            29.4,
+            38.1,
+            27.8,
+            25.4,
+            22.8
+          ],
+          "passMedianMs": {
+            "present": 22.024
+          }
+        },
+        "faster": 12,
+        "pairedRatio": {
+          "count": 12,
+          "median": 0.109,
+          "p95": 0.299
+        }
+      },
+      "divider": {
+        "baseline": {
+          "wallMs": {
+            "count": 12,
+            "median": 222.7,
+            "p95": 243.5
+          },
+          "completedFramesMs": [
+            243.5,
+            240,
+            219.9,
+            229.3,
+            222.7,
+            238.8,
+            218.3,
+            234.5,
+            215,
+            219.3,
+            222.5,
+            222.8
+          ],
+          "passMedianMs": {
+            "geometry": 20.128,
+            "shade": 175.685,
+            "bright": 0.52,
+            "blurX": 1.29,
+            "blurY": 0.456,
+            "present": 17.19
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 12,
+            "median": 51.9,
+            "p95": 122.1
+          },
+          "completedFramesMs": [
+            51.7,
+            55.6,
+            56.7,
+            53.1,
+            50,
+            59.5,
+            51.9,
+            59.4,
+            49.6,
+            122.1,
+            39.1,
+            45.5
+          ],
+          "passMedianMs": {
+            "shade": 5.148,
+            "sampleGloss": 6.968,
+            "filterGlossX": 0.674,
+            "resolveGloss": 8.675,
+            "bright": 0.782,
+            "blurX": 0.693,
+            "blurY": 1.002,
+            "present": 18.46
+          }
+        },
+        "faster": 12,
+        "pairedRatio": {
+          "count": 12,
+          "median": 0.232,
+          "p95": 0.557
+        }
+      },
+      "relight": {
+        "baseline": {
+          "wallMs": {
+            "count": 12,
+            "median": 463.8,
+            "p95": 522.3
+          },
+          "completedFramesMs": [
+            468,
+            468.9,
+            463.8,
+            452.7,
+            473.6,
+            475.7,
+            457,
+            442.4,
+            431.3,
+            458.5,
+            522.3,
+            471.6
+          ],
+          "passMedianMs": {
+            "shadow": 37.014,
+            "inject": 26.288,
+            "bounce": 134.377,
+            "filterCards": 21.504,
+            "geometry": 22.297,
+            "shade": 181.802,
+            "bright": 0.576,
+            "blurX": 0.536,
+            "blurY": 0.658,
+            "present": 17.933
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 12,
+            "median": 442.8,
+            "p95": 551.1
+          },
+          "completedFramesMs": [
+            438.2,
+            434.4,
+            551.1,
+            445.1,
+            429.9,
+            459.9,
+            442.8,
+            515.7,
+            444.9,
+            435.2,
+            424.1,
+            525.7
+          ],
+          "passMedianMs": {
+            "injectChange": 27.979,
+            "bounce": 139.227,
+            "filterCards": 44.594,
+            "shade": 66.488,
+            "sampleGloss": 59.877,
+            "filterGlossX": 7.457,
+            "resolveGloss": 52.198,
+            "bright": 0.589,
+            "blurX": 0.538,
+            "blurY": 0.702,
+            "present": 20.126
+          }
+        },
+        "faster": 8,
+        "pairedRatio": {
+          "count": 12,
+          "median": 0.967,
+          "p95": 1.188
+        }
+      },
+      "motion": {
+        "baseline": {
+          "wallMs": {
+            "count": 12,
+            "median": 1124.5,
+            "p95": 1257.9
+          },
+          "completedFramesMs": [
+            1158.7,
+            1109.8,
+            1191.4,
+            1107.3,
+            1191.7,
+            1216.3,
+            1257.9,
+            1202.1,
+            1124.5,
+            1104.3,
+            1112.8,
+            1089.8
+          ],
+          "passMedianMs": {
+            "shadow": 36.607,
+            "inject": 26.062,
+            "collect": 12.712,
+            "repair": 556.465,
+            "bounce": 231.574,
+            "filterCards": 20.511,
+            "geometry": 17.813,
+            "shade": 184.016,
+            "bright": 0.658,
+            "blurX": 0.468,
+            "blurY": 0.507,
+            "present": 19.712
+          }
+        },
+        "candidate": {
+          "wallMs": {
+            "count": 12,
+            "median": 937.3,
+            "p95": 1065
+          },
+          "completedFramesMs": [
+            899.1,
+            938.5,
+            937.3,
+            924.4,
+            983,
+            1045.2,
+            914.2,
+            967.3,
+            932.2,
+            919.9,
+            1065,
+            978.4
+          ],
+          "passMedianMs": {
+            "inject": 21.395,
+            "collect": 12.527,
+            "repair": 310.115,
+            "motionEstimate": 251.175,
+            "motionUpdate": 33.408,
+            "filterCards": 51.219,
+            "geometry": 21.266,
+            "shade": 69.172,
+            "sampleGloss": 61.339,
+            "filterGlossX": 7.642,
+            "resolveGloss": 54.278,
+            "bright": 0.51,
+            "blurX": 2.166,
+            "blurY": 0.98,
+            "present": 20.9
+          }
+        },
+        "faster": 12,
+        "pairedRatio": {
+          "count": 12,
+          "median": 0.829,
+          "p95": 0.957
+        }
+      }
+    }
+  }
+}

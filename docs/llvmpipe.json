@@ -1,0 +1,53 @@
+{
+  "adapter": [
+    "mesa",
+    "software",
+    "llvmpipe: Mesa 25.0.7-2+deb13u1 (LLVM 19.1.7) 0.0.1"
+  ],
+  "atrium": {
+    "original": {
+      "receivers": 41440,
+      "raw": 0.11307065215687931,
+      "filtered": 0.08582274213902613,
+      "differenceFromPublished": 0.006120324547806586
+    },
+    "updated": {
+      "receivers": 41440,
+      "raw": 0.09283094051031753,
+      "filtered": 0.04500434449796659,
+      "differenceFromPublished": 0.0034152776347179934
+    }
+  },
+  "cornell": {
+    "original": {
+      "receivers": 11776,
+      "raw": 0.07976483418542535,
+      "filtered": 0.041366356203266536,
+      "differenceFromPublished": 0.006128283728887158,
+      "cpuRaw": 0.08064731841355799,
+      "cpuFiltered": 0.042047339797210787
+    },
+    "updated": {
+      "receivers": 11776,
+      "raw": 0.05819978337149913,
+      "filtered": 0.026875775418515307,
+      "differenceFromPublished": 0.002051978420627501,
+      "cpuRaw": 0.05979833388501513,
+      "cpuFiltered": 0.03027549836221194
+    }
+  },
+  "nocturne": {
+    "original": {
+      "receivers": 39232,
+      "raw": 0.13391317138544886,
+      "filtered": 0.09565998671460939,
+      "differenceFromPublished": 0.004849594809212875
+    },
+    "updated": {
+      "receivers": 39232,
+      "raw": 0.08304181586469421,
+      "filtered": 0.03845080441520024,
+      "differenceFromPublished": 0.0016771306491914165
+    }
+  }
+}

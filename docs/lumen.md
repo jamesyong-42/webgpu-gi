@@ -15,7 +15,16 @@ Epic's Lumen separates visibility, surface shading and the final gather. The Web
 
 Epic's [Lumen Performance Guide](https://dev.epicgames.com/documentation/unreal-engine/lumen-performance-guide-for-unreal-engine?lang=en-US) separates scene lighting, screen probe gather and smooth reflections. Scene lighting cost depends on the fraction of surface cache updated. The world-space radiance cache trades probe resolution and updates per frame against responsiveness. Screen probe spacing affects the sharpness of indirect shadows. These settings control different sources of error.
 
-Solstice exposes three comparable costs. In the [benchmark](validation.md#measure-performance), inspect `inject` and `bounce` for scene lighting, `buildLinks` or `collect` and `repair` for visibility, and `shade` for primary visible pixels. The reflection queue uses `polished` or the combination of `sampleGloss`, `filterGlossX` and `resolveGloss`. There is no screen probe gather. Increasing the display resolution leaves the number of diffuse rays unchanged. Raising the surface density changes the world-space sample spacing and can reduce the number of stored directions under the fixed memory cap.
+In Solstice, increasing the display resolution leaves the number of diffuse rays unchanged. Raising the surface density changes the world-space sample spacing and can reduce the number of stored directions under the fixed memory cap. There is no screen probe gather. With timestamp support the [benchmark](validation.md#measure-performance) breaks the work down by pass.
+
+| Work | Passes to inspect |
+| --- | --- |
+| Direct light and emission | `shadow`, `inject` or `injectChange` |
+| Diffuse visibility | `buildLinks` for a full batch, `collect` and `repair` for selective updates |
+| Diffuse transport | `bounce`, or `motionEstimate` and `motionUpdate` during repairs |
+| Surface reconstruction | `filterCards` |
+| Primary visible surfaces | `geometry` and `shade` |
+| Reflections | `polished`, or `sampleGloss`, `filterGlossX` and `resolveGloss` |
 
 ## Later production work
 
