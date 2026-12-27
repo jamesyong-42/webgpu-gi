@@ -414,13 +414,12 @@ select {
 }
 .map-plane {
   position: relative;
-  border-radius: 7px;
   background: #191c20;
 }
+/* Every texel, including the four corners, must be inspectable. */
 .map-plane canvas {
   display: block;
   width: 100%;
-  border-radius: inherit;
   image-rendering: pixelated;
   cursor: crosshair;
 }
